@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - master
+      - work/healthy-manager-on-upstream
 
 permissions:
   contents: write
@@ -85,6 +86,12 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '21'
+
+    - name: Unit tests and Kotlin compile
+      shell: bash
+      run: |
+        cd ${{ github.workspace }}/V2rayNG
+        ./gradlew :app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin
 
     - name: Decode Keystore
       uses: timheuer/base64-to-file@v2.0.0
