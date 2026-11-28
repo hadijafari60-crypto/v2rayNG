@@ -35,7 +35,9 @@ class HealthyGuardTest {
         // answer of the n-th test (n starts at 0); a value outside 1..4000 is a bad sample
         var probeAnswer: (Int) -> Long = { 150L }
         var probeLatencyMs = 200L
+        var probeLatencyFor: (Int) -> Long = { probeLatencyMs }
         var silentProbe = false
+        var silentProbeFor: (Int) -> Boolean = { silentProbe }
         var selectionInfo: GuardSelection? = GuardSelection("A", 150L, false)
         var backupProvider: (Int) -> GuardSwitch? = { n -> GuardSwitch("B$n", "B$n", "A", "A") }
         var restartOnConnect = false
@@ -44,6 +46,7 @@ class HealthyGuardTest {
 
         var probes = 0
         var cancelledProbes = 0
+        val cancelledProbeIds = mutableListOf<Long>()
         var picks = 0
         val switches = mutableListOf<Pair<Long, String>>()
         val suspects = mutableListOf<String>()
@@ -63,18 +66,19 @@ class HealthyGuardTest {
             logs.add(message)
         }
 
-        override fun startProbe() {
+        override fun startProbe(requestId: Long) {
             val index = probes++
-            if (silentProbe) return
+            if (silentProbeFor(index)) return
             val answer = probeAnswer(index)
             scope.backgroundScope.launch {
-                delay(probeLatencyMs)
-                guard.onProbeResult(answer)
+                delay(probeLatencyFor(index))
+                guard.onProbeResult(requestId, answer)
             }
         }
 
-        override fun cancelProbe() {
+        override fun cancelProbe(requestId: Long) {
             cancelledProbes++
+            cancelledProbeIds.add(requestId)
         }
 
         override suspend fun selection(): GuardSelection? = selectionInfo
@@ -334,6 +338,22 @@ class HealthyGuardTest {
     }
 
     @Test
+    fun lateResultFromTimedOutProbeCannotCompleteTheNextProbe() = runTest {
+        val (p, g) = newGuard {
+            probeAnswer = { index -> if (index == 0) 150L else -1L }
+            probeLatencyFor = { index -> if (index == 0) 14_000L else 30_000L }
+        }
+        g.onRunning(true)
+        advance(35_000)
+
+        // Probe 1 times out; its delayed success arrives while Probe 2 is waiting.
+        // Probe 2 must still time out and confirm the failure instead of accepting Probe 1's result.
+        assertEquals(2, p.probes)
+        assertEquals(1, p.switches.size)
+        assertEquals(listOf(1L, 2L), p.cancelledProbeIds)
+    }
+
+    @Test
     fun trafficStallTriggersATestWhenTheConnectionWasQuiet() = runTest {
         val (p, g) = newGuard()
         g.onRunning(true)
@@ -349,7 +369,7 @@ class HealthyGuardTest {
         val (p, g) = newGuard { isRunning = false }
         g.onNetworkChanged()
         g.onStall()
-        g.onProbeResult(-1L) // an answer nobody asked for is ignored
+        g.onProbeResult(Long.MIN_VALUE, -1L) // an answer nobody asked for is ignored
         advance(600_000)
         assertEquals(0, p.probes)
         assertTrue(p.switches.isEmpty())

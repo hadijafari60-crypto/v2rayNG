@@ -40,8 +40,8 @@ interface GuardPorts {
     fun recentDownBytes(): Long
     fun log(message: String)
     fun say(message: String)
-    fun startProbe()
-    fun cancelProbe()
+    fun startProbe(requestId: Long)
+    fun cancelProbe(requestId: Long)
     suspend fun selection(): GuardSelection?
     suspend fun pickBackup(): GuardSwitch?
     fun markSuspect(guid: String)
@@ -106,6 +106,8 @@ class HealthyGuard(
     private var checking = false
     private var lastSwitchAt = -1L
     private var probeWaiter: CompletableDeferred<Long>? = null
+    private var nextProbeRequestId = 0L
+    private var activeProbeRequestId: Long? = null
 
     private var lastAutoRefreshAt = -1L
     private var refreshIntervalMs = cfg.autoRefreshBaseMs
@@ -126,6 +128,8 @@ class HealthyGuard(
         if (!running) {
             loopJob?.cancel()
             loopJob = null
+            activeProbeRequestId?.let(ports::cancelProbe)
+            activeProbeRequestId = null
             probeWaiter?.cancel()
             probeWaiter = null
             dueAt = NEVER
@@ -153,8 +157,10 @@ class HealthyGuard(
     }
 
     /** The answer of the current-server test. Results nobody asked for are ignored. */
-    fun onProbeResult(delayMillis: Long) {
-        probeWaiter?.complete(delayMillis)
+    fun onProbeResult(requestId: Long, delayMillis: Long) {
+        if (activeProbeRequestId == requestId) {
+            probeWaiter?.complete(delayMillis)
+        }
     }
 
     fun onNetworkChanged() {
@@ -300,20 +306,28 @@ class HealthyGuard(
 
     /** One test of the current server. Answers come from [onProbeResult]; no answer in time = bad. */
     private suspend fun probe(): Long {
+        val requestId = ++nextProbeRequestId
         val answer = CompletableDeferred<Long>()
+        activeProbeRequestId = requestId
         probeWaiter = answer
         lastProbeAt = ports.now
+        var cancelSent = false
         try {
-            ports.startProbe()
+            ports.startProbe(requestId)
             val result = withTimeoutOrNull(cfg.probeTimeoutMs.milliseconds) { answer.await() }
             if (result == null) {
-                ports.cancelProbe()
+                ports.cancelProbe(requestId)
+                cancelSent = true
                 ports.log("Test got no answer")
                 return -1L
             }
             return result
         } finally {
-            probeWaiter = null
+            if (activeProbeRequestId == requestId) {
+                if (!answer.isCompleted && !cancelSent) ports.cancelProbe(requestId)
+                activeProbeRequestId = null
+                probeWaiter = null
+            }
             lastProbeAt = ports.now
         }
     }
