@@ -306,7 +306,7 @@ class MainViewModel(
                     } else {
                         CoreServiceManager.queryAllOutboundTrafficStats()
                             .asSequence()
-                            .filter { it.direction.equals("downlink", ignoreCase = true) }
+                            .filter { it.tag == "proxy" && it.direction.equals("downlink", ignoreCase = true) }
                             .sumOf { it.value.coerceAtLeast(0L) }
                     }
                 }.getOrNull()
