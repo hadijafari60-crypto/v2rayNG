@@ -42,6 +42,7 @@ class HealthyGuardTest {
         var backupProvider: (Int) -> GuardSwitch? = { n -> GuardSwitch("B$n", "B$n", "A", "A") }
         var restartOnConnect = false
         var refreshAccepts = true
+        var allowProbeStart = true
         var refreshOutcome = RefreshOutcome.NO_BACKUP
 
         var probes = 0
@@ -66,14 +67,16 @@ class HealthyGuardTest {
             logs.add(message)
         }
 
-        override fun startProbe(requestId: Long) {
+        override fun startProbe(requestId: Long): Boolean {
+            if (!allowProbeStart) return false
             val index = probes++
-            if (silentProbeFor(index)) return
+            if (silentProbeFor(index)) return true
             val answer = probeAnswer(index)
             scope.backgroundScope.launch {
                 delay(probeLatencyFor(index))
                 guard.onProbeResult(requestId, answer)
             }
+            return true
         }
 
         override fun cancelProbe(requestId: Long) {
@@ -221,6 +224,18 @@ class HealthyGuardTest {
         assertTrue(p.switches[1].first - p.switches[0].first >= 60_000L)
         // the old loop tested every 10-20 s during the cooldown; now only a few tests happen
         assertTrue(p.probes <= 10, "too many tests: ${p.probes}")
+    }
+
+    @Test
+    fun aBusyTestSkipsGuardProbeWithoutTreatingItAsServerFailure() = runTest {
+        val (p, g) = newGuard {
+            allowProbeStart = false
+            probeAnswer = { -1L }
+        }
+        g.onRunning(true)
+        advance(30_000)
+        assertEquals(0, p.probes)
+        assertTrue(p.switches.isEmpty())
     }
 
     @Test

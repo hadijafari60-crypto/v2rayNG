@@ -40,7 +40,7 @@ interface GuardPorts {
     fun recentDownBytes(): Long
     fun log(message: String)
     fun say(message: String)
-    fun startProbe(requestId: Long)
+    fun startProbe(requestId: Long): Boolean
     fun cancelProbe(requestId: Long)
     suspend fun selection(): GuardSelection?
     suspend fun pickBackup(): GuardSwitch?
@@ -91,6 +91,7 @@ class HealthyGuard(
 ) {
     private companion object {
         const val NEVER = Long.MAX_VALUE
+        const val SKIPPED_PROBE = -2L
     }
 
     private var loopJob: Job? = null
@@ -270,6 +271,10 @@ class HealthyGuard(
                 }
             }
             val first = probe()
+            if (first == SKIPPED_PROBE) {
+                dueAt = ports.now + cfg.deferMs
+                return
+            }
             if (isGood(first)) {
                 onGood()
                 return
@@ -283,6 +288,10 @@ class HealthyGuard(
                     return
                 }
                 val second = probe()
+                if (second == SKIPPED_PROBE) {
+                    dueAt = ports.now + cfg.deferMs
+                    return
+                }
                 if (isGood(second)) {
                     ports.log("Confirmation test passed, staying")
                     onGood()
@@ -312,8 +321,10 @@ class HealthyGuard(
         probeWaiter = answer
         lastProbeAt = ports.now
         var cancelSent = false
+        var started = false
         try {
-            ports.startProbe(requestId)
+            started = ports.startProbe(requestId)
+            if (!started) return SKIPPED_PROBE
             val result = withTimeoutOrNull(cfg.probeTimeoutMs.milliseconds) { answer.await() }
             if (result == null) {
                 ports.cancelProbe(requestId)
@@ -324,7 +335,7 @@ class HealthyGuard(
             return result
         } finally {
             if (activeProbeRequestId == requestId) {
-                if (!answer.isCompleted && !cancelSent) ports.cancelProbe(requestId)
+                if (started && !answer.isCompleted && !cancelSent) ports.cancelProbe(requestId)
                 activeProbeRequestId = null
                 probeWaiter = null
             }
@@ -380,7 +391,14 @@ class HealthyGuard(
             autoRefreshPending = true
             block("refreshing", "No healthy backup, refreshing Healthy", now + cfg.refreshWaitMaxMs, say = true)
         } else {
-            dueAt = now + cfg.deferMs // a refresh is already running; look again soon
+            // No refresh provider accepted the request. Back off instead of repeatedly
+            // probing the current server every few seconds.
+            lastAutoRefreshAt = now
+            block(
+                "nobackup",
+                "No healthy backup available; retrying later",
+                now + refreshIntervalMs
+            )
         }
     }
 

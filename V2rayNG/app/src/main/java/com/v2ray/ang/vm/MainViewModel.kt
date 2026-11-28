@@ -6,6 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -39,6 +44,10 @@ import com.v2ray.ang.ui.mobile.main.MainServiceEvent
 import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.ui.mobile.main.MainTestRequests
 import com.v2ray.ang.ui.mobile.main.MainUiState
+import com.v2ray.ang.ui.main.GuardPorts
+import com.v2ray.ang.ui.main.GuardSelection
+import com.v2ray.ang.ui.main.GuardSwitch
+import com.v2ray.ang.ui.main.HealthyGuard
 import com.v2ray.ang.ui.mobile.main.component.ServerGroupUiState
 import com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel
 import com.v2ray.ang.ui.mobile.main.component.buildServerRowUiModel
@@ -53,10 +62,12 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -211,6 +222,112 @@ class MainViewModel(
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
 
+    private val _connectRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val connectRequests = _connectRequests.asSharedFlow()
+
+    // Maps the guard's monotonic probe token to the request ID understood by the service.
+    private val guardProbeRequestIds = mutableMapOf<String, Long>()
+    private val suspectUntil = mutableMapOf<String, Long>()
+    private var manuallySelectedGuid: String? = null
+    private var selectingFromGuard = false
+
+    private val healthyGuard = HealthyGuard(viewModelScope, object : GuardPorts {
+        override val now: Long get() = SystemClock.elapsedRealtime()
+        override val isRunning: Boolean get() = uiState.value.isRunning
+        override val refreshActive: Boolean get() = false
+        override val hasBulkTest: Boolean get() = testRequests.isTesting
+
+        override suspend fun hasInternet(): Boolean = hasPhysicalInternet()
+        override fun recentDownBytes(): Long = 0L
+
+        override fun log(message: String) {
+            LogUtil.w(AppConfig.TAG, "Healthy: $message")
+        }
+
+        override fun say(message: String) {
+            log(message)
+            toast(message)
+        }
+
+        override fun startProbe(requestId: Long): Boolean = startGuardProbe(requestId)
+        override fun cancelProbe(requestId: Long) = cancelGuardProbe(requestId)
+
+        override suspend fun selection(): GuardSelection? = withContext(ioDispatcher) {
+            val guid = getSelectServer() ?: return@withContext null
+            val storedMs = decodeAffiliationInfo(guid)?.testDelayMillis ?: 0L
+            val manual = manuallySelectedGuid == guid
+            if (manual) manuallySelectedGuid = null
+            GuardSelection(guid, storedMs, manual)
+        }
+
+        override suspend fun pickBackup(): GuardSwitch? = withContext(ioDispatcher) {
+            val healthy = getSubscriptions().firstOrNull {
+                it.subscription.remarks == "Healthy"
+            } ?: return@withContext null
+            val currentGuid = getSelectServer() ?: return@withContext null
+            val currentProfile = decodeServerConfig(currentGuid)
+            val currentIdentity = currentProfile?.duplicateIdentity()
+            val now = SystemClock.elapsedRealtime()
+            suspectUntil.entries.removeIf { now >= it.value }
+
+            val bestGuid = getServerGuidList(healthy.guid)
+                .asSequence()
+                .filter { it != currentGuid && (suspectUntil[it] ?: 0L) <= now }
+                .mapNotNull { guid ->
+                    val delay = decodeAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                    if (delay <= 0L) return@mapNotNull null
+                    val profile = decodeServerConfig(guid) ?: return@mapNotNull null
+                    if (currentIdentity != null && profile.duplicateIdentity() == currentIdentity) {
+                        return@mapNotNull null
+                    }
+                    guid to delay
+                }
+                .minByOrNull { it.second }
+                ?.first ?: return@withContext null
+
+            GuardSwitch(
+                bestGuid = bestGuid,
+                bestName = decodeServerConfig(bestGuid)?.remarks ?: bestGuid.take(6),
+                oldGuid = currentGuid,
+                oldName = currentProfile?.remarks ?: currentGuid.take(6),
+            )
+        }
+
+        override fun markSuspect(guid: String) {
+            suspectUntil[guid] = SystemClock.elapsedRealtime() + 300_000L
+        }
+
+        override fun connectTo(guid: String) {
+            selectingFromGuard = true
+            try {
+                updateSelectedGuid(guid)
+            } finally {
+                selectingFromGuard = false
+            }
+            _connectRequests.tryEmit(Unit)
+        }
+
+        // Automatic Healthy-pool refresh is wired in the next integration stage.
+        override fun startAutoRefresh(): Boolean = false
+    })
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            healthyGuard.onNetworkChanged()
+        }
+
+        override fun onLost(network: Network) {
+            healthyGuard.onNetworkChanged()
+        }
+
+        override fun onCapabilitiesChanged(
+            network: Network,
+            networkCapabilities: NetworkCapabilities
+        ) {
+            healthyGuard.onNetworkChanged()
+        }
+    }
+
     private val initialPageReady = CompletableDeferred<Unit>()
 
     internal suspend fun awaitInitialProfilePage() = initialPageReady.await()
@@ -218,6 +335,7 @@ class MainViewModel(
     // ---------- Service events ----------
     init {
         registerServiceReceiver()
+        registerNetworkCallback()
         collectServiceEvents()
         setupGroupTab()
     }
@@ -251,10 +369,14 @@ class MainViewModel(
             MainServiceEvent.StateStopSuccess -> updateRunningState(false)
             is MainServiceEvent.MeasureDelayResult -> {
                 if (event.requestId != testRequests.currentRequestId || !uiState.value.isRunning) return
+                guardProbeRequestIds[event.requestId]?.let { probeId ->
+                    healthyGuard.onProbeResult(probeId, event.result.delayMillis)
+                }
                 _uiState.update { it.copy(isTesting = true, status = MainStatus.ConnectionTest(event.result)) }
             }
 
             is MainServiceEvent.MeasureDelayFinished -> {
+                guardProbeRequestIds.remove(event.requestId)
                 if (testRequests.completeCurrent(event.requestId)) {
                     _uiState.update { state ->
                         state.copy(
@@ -288,6 +410,7 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureDelayCancelled -> {
+                guardProbeRequestIds.remove(event.requestId)
                 if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
             }
 
@@ -875,6 +998,9 @@ class MainViewModel(
     }
 
     fun updateSelectedGuid(guid: String) {
+        if (!selectingFromGuard && guid != uiState.value.selectedGuid) {
+            manuallySelectedGuid = guid
+        }
         setSelectServer(guid)
         _uiState.update { it.copy(selectedGuid = guid) }
     }
@@ -927,6 +1053,60 @@ class MainViewModel(
                 if (!saved) setupGroupTab(forceRefresh = true)
             }
         }
+    }
+
+    // ---------- Healthy connection guard ----------
+
+    private fun startGuardProbe(probeId: Long): Boolean {
+        if (!uiState.value.isRunning || testRequests.isTesting) return false
+        val serviceRequestId = testRequests.beginCurrent()
+        guardProbeRequestIds[serviceRequestId] = probeId
+        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+        testCurrentServerRealPingService(serviceRequestId) {
+            guardProbeRequestIds.remove(serviceRequestId)
+            healthyGuard.onProbeResult(probeId, -1L)
+        }
+        return true
+    }
+
+    private fun cancelGuardProbe(probeId: Long) {
+        val serviceRequestId = guardProbeRequestIds.entries
+            .firstOrNull { it.value == probeId }?.key ?: return
+        guardProbeRequestIds.remove(serviceRequestId)
+        cancelCurrentServerPingService(serviceRequestId)
+        if (testRequests.completeCurrent(serviceRequestId)) resetTestStatus()
+    }
+
+    private suspend fun hasPhysicalInternet(): Boolean = withContext(ioDispatcher) {
+        val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return@withContext false
+        connectivity.allNetworks.any { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@any false
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
+    }
+
+    private fun registerNetworkCallback() {
+        val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        runCatching {
+            connectivity.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build(),
+                networkCallback
+            )
+        }.onFailure {
+            LogUtil.e(AppConfig.TAG, "Failed to register Healthy network callback", it)
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
     }
 
     // ---------- Testing ----------
@@ -1049,6 +1229,7 @@ class MainViewModel(
 
     // ---------- Running state ----------
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
+        healthyGuard.onRunning(running)
         if (!running || clearTestingText) {
             testRequests.currentRequestId?.let(::cancelCurrentServerPingService)
             testRequests.invalidateCurrent()
@@ -1064,6 +1245,8 @@ class MainViewModel(
     }
 
     override fun onCleared() {
+        healthyGuard.onRunning(false)
+        unregisterNetworkCallback()
         setupGroupJob?.cancel()
         preloadJob?.cancel()
         selectedGroupLoadJob?.cancel()
@@ -1190,9 +1373,14 @@ class MainViewModel(
         MessageHelper.sendMsg2Service(app, AppConfig.MSG_MEASURE_DELAY_CANCEL, requestId)
     }
 
-    private fun testCurrentServerRealPingService(requestId: String) {
+    private fun testCurrentServerRealPingService(
+        requestId: String,
+        onNotHandled: (() -> Unit)? = null
+    ) {
         MessageHelper.sendMsg2ServiceForResult(app, AppConfig.MSG_MEASURE_DELAY, requestId) { handled ->
             if (!handled && testRequests.completeCurrent(requestId)) {
+                guardProbeRequestIds.remove(requestId)
+                onNotHandled?.invoke()
                 viewModelScope.launch { resetTestStatus() }
             }
         }
