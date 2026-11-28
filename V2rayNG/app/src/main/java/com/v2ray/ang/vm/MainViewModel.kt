@@ -1162,43 +1162,43 @@ class MainViewModel(
         } ?: return false
         val completion = healthyPoolTestCompletion ?: return false
 
-        withContext(ioDispatcher) {
-            clearAllTestDelayResults(serverGuids)
-            val resetGuids = serverGuids.toHashSet()
-            cacheMutex.withLock {
-                groupDataCache[groupId]?.let { cached ->
-                    groupDataCache[groupId] = cached.map { server ->
-                        if (server.guid !in resetGuids || server.testDelayMillis == 0L) server
-                        else server.copy(testDelayMillis = 0L)
+        return try {
+            withContext(ioDispatcher) {
+                clearAllTestDelayResults(serverGuids)
+                val resetGuids = serverGuids.toHashSet()
+                cacheMutex.withLock {
+                    groupDataCache[groupId]?.let { cached ->
+                        groupDataCache[groupId] = cached.map { server ->
+                            if (server.guid !in resetGuids || server.testDelayMillis == 0L) server
+                            else server.copy(testDelayMillis = 0L)
+                        }
                     }
                 }
             }
-        }
-        withContext(Dispatchers.Main.immediate) {
-            mutableServerGroupState(groupId).update { current ->
-                current.copy(
-                    servers = current.servers.map { server ->
-                        if (server.testDelayMillis == 0L) server
-                        else server.copy(testDelayMillis = 0L)
-                    },
-                    rows = current.rows.map { row ->
-                        if (row.testDelayMillis == 0L) row
-                        else row.copy(testDelayMillis = 0L)
-                    }
+            withContext(Dispatchers.Main.immediate) {
+                mutableServerGroupState(groupId).update { current ->
+                    current.copy(
+                        servers = current.servers.map { server ->
+                            if (server.testDelayMillis == 0L) server
+                            else server.copy(testDelayMillis = 0L)
+                        },
+                        rows = current.rows.map { row ->
+                            if (row.testDelayMillis == 0L) row
+                            else row.copy(testDelayMillis = 0L)
+                        }
+                    )
+                }
+                sendMsg2TestService(
+                    TestServiceMessage(
+                        key = AppConfig.MSG_MEASURE_CONFIG_START,
+                        subscriptionId = groupId,
+                        serverGuids = emptyList(),
+                        onlyTcp = false
+                    ),
+                    request.id
                 )
             }
-            sendMsg2TestService(
-                TestServiceMessage(
-                    key = AppConfig.MSG_MEASURE_CONFIG_START,
-                    subscriptionId = groupId,
-                    serverGuids = emptyList(),
-                    onlyTcp = false
-                ),
-                request.id
-            )
-        }
 
-        return try {
             withTimeoutOrNull(HEALTHY_POOL_TEST_TIMEOUT_MS) { completion.await() } == true
         } finally {
             withContext(Dispatchers.Main.immediate) {
@@ -1206,6 +1206,7 @@ class MainViewModel(
                     healthyPoolTestRequestId = null
                     healthyPoolTestCompletion = null
                     if (testRequests.completeBulk(request.id) != null) {
+                        cancelPendingTestResults()
                         sendMsg2TestService(
                             TestServiceMessage(key = AppConfig.MSG_MEASURE_CONFIG_CANCEL),
                             request.id
