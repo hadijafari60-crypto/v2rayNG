@@ -155,14 +155,25 @@ class HealthyGuardTest {
 
     @Test
     fun healthyPoolTestWaitsWhileAnotherBulkTestRuns() = runTest {
-        val (p, g) = newGuard { hasBulkTest = true }
+        val p = FakePorts(this).apply { hasBulkTest = true }
+        val g = HealthyGuard(
+            backgroundScope,
+            p,
+            GuardConfig(
+                connectSettleMs = 0L,
+                idleMs = 60_000L,
+                deferMs = 100L,
+                poolTestIntervalMs = 1_000L,
+            )
+        )
+        p.guard = g
         g.onRunning(true)
 
-        advance(900_000)
+        advance(1_000)
         assertEquals(0, p.poolTests)
 
         p.hasBulkTest = false
-        advance(5_000)
+        advance(2_000)
         assertEquals(1, p.poolTests)
     }
 
