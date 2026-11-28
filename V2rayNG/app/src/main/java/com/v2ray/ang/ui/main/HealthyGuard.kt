@@ -164,6 +164,13 @@ class HealthyGuard(
         }
     }
 
+    /** A user-started test superseded this probe; defer instead of treating cancellation as failure. */
+    fun onProbeCancelled(requestId: Long) {
+        if (activeProbeRequestId == requestId) {
+            probeWaiter?.complete(SKIPPED_PROBE)
+        }
+    }
+
     fun onNetworkChanged() {
         requestCheck(3_000L, force = true)
     }

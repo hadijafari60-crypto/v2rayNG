@@ -1111,6 +1111,8 @@ class MainViewModel(
 
     // ---------- Testing ----------
     fun cancelAllPing() {
+        guardProbeRequestIds.values.toList().forEach(healthyGuard::onProbeCancelled)
+        guardProbeRequestIds.clear()
         val currentRequestId = testRequests.currentRequestId
         if (currentRequestId != null) cancelCurrentServerPingService(currentRequestId)
         bulkTestJob?.cancel()
