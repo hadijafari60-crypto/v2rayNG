@@ -88,6 +88,7 @@ sealed class MainServiceEvent {
     data object StateStopSuccess : MainServiceEvent()
     data class MeasureDelayResult(val result: ConnectionTestResult, val requestId: String) : MainServiceEvent()
     data class MeasureDelayCancelled(val requestId: String) : MainServiceEvent()
+    data class MeasureDelayFinished(val requestId: String) : MainServiceEvent()
     data class MeasureConfigSuccess(val result: RealPingResult, val requestId: String) : MainServiceEvent()
     data class MeasureConfigNotify(val progress: String, val requestId: String) : MainServiceEvent()
     data class MeasureConfigFinish(val requestId: String) : MainServiceEvent()
@@ -99,6 +100,7 @@ internal class MainTestRequests {
     data class Bulk(val id: String, val groupId: String)
 
     private var current: String? = null
+    val currentRequestId: String? get() = current
     var bulk: Bulk? = null
         private set
     val isTesting: Boolean get() = current != null || bulk != null

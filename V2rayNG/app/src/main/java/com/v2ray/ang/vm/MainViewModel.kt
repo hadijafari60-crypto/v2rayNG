@@ -128,6 +128,7 @@ class MainViewModel(
                     ?.let { MainServiceEvent.MeasureDelayResult(it, requestId) }
 
                 AppConfig.MSG_MEASURE_DELAY_CANCEL -> MainServiceEvent.MeasureDelayCancelled(requestId)
+                AppConfig.MSG_MEASURE_DELAY_FINISH -> MainServiceEvent.MeasureDelayFinished(requestId)
 
                 AppConfig.MSG_MEASURE_CONFIG_SUCCESS -> safeIntent
                     .serializable<RealPingResult>("content")
@@ -249,8 +250,19 @@ class MainViewModel(
 
             MainServiceEvent.StateStopSuccess -> updateRunningState(false)
             is MainServiceEvent.MeasureDelayResult -> {
-                if (!uiState.value.isRunning) return
-                _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }
+                if (event.requestId != testRequests.currentRequestId || !uiState.value.isRunning) return
+                _uiState.update { it.copy(isTesting = true, status = MainStatus.ConnectionTest(event.result)) }
+            }
+
+            is MainServiceEvent.MeasureDelayFinished -> {
+                if (testRequests.completeCurrent(event.requestId)) {
+                    _uiState.update { state ->
+                        state.copy(
+                            isTesting = testRequests.isTesting,
+                            status = if (testRequests.isTesting) MainStatus.Testing else state.status
+                        )
+                    }
+                }
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
@@ -276,7 +288,7 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureDelayCancelled -> {
-                //if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
+                if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
             }
 
             is MainServiceEvent.MeasureConfigCancelled -> {
@@ -919,6 +931,8 @@ class MainViewModel(
 
     // ---------- Testing ----------
     fun cancelAllPing() {
+        val currentRequestId = testRequests.currentRequestId
+        if (currentRequestId != null) cancelCurrentServerPingService(currentRequestId)
         bulkTestJob?.cancel()
         bulkTestJob = null
         testRequests.cancelBulk()
@@ -996,8 +1010,10 @@ class MainViewModel(
 
     fun testCurrentServerRealPing() {
         if (!uiState.value.isRunning) return
+        cancelAllPing()
+        val requestId = testRequests.beginCurrent()
         _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
-        testCurrentServerRealPingService("")
+        testCurrentServerRealPingService(requestId)
     }
 
     private fun onTestsFinished(requestId: String) {
@@ -1033,7 +1049,10 @@ class MainViewModel(
 
     // ---------- Running state ----------
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
-        if (!running || clearTestingText) testRequests.invalidateCurrent()
+        if (!running || clearTestingText) {
+            testRequests.currentRequestId?.let(::cancelCurrentServerPingService)
+            testRequests.invalidateCurrent()
+        }
         _uiState.update { state ->
             state.copy(
                 isRunning = running,
@@ -1167,12 +1186,14 @@ class MainViewModel(
         )
     }
 
+    private fun cancelCurrentServerPingService(requestId: String) {
+        MessageHelper.sendMsg2Service(app, AppConfig.MSG_MEASURE_DELAY_CANCEL, requestId)
+    }
+
     private fun testCurrentServerRealPingService(requestId: String) {
         MessageHelper.sendMsg2ServiceForResult(app, AppConfig.MSG_MEASURE_DELAY, requestId) { handled ->
-            if (!handled) {
-                viewModelScope.launch {
-                    _uiState.update { it.copy(isTesting = false) }
-                }
+            if (!handled && testRequests.completeCurrent(requestId)) {
+                viewModelScope.launch { resetTestStatus() }
             }
         }
     }

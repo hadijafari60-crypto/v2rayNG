@@ -32,6 +32,8 @@ import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
@@ -53,6 +55,10 @@ object CoreServiceManager {
     private var browserDialer: IDialerService? = null
     private var networkMonitor: NetworkMonitor? = null
     private val connectionTestScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val connectionTestLock = Any()
+    @Volatile
+    private var currentDelayRequestId: String? = null
+    private var currentDelayJob: Job? = null
 
     @Volatile
     private var isReloading = false
@@ -318,13 +324,23 @@ object CoreServiceManager {
      */
     private fun measureV2rayDelay(requestId: String) {
         val service = getService() ?: return
+        val previousJob = synchronized(connectionTestLock) {
+            val previous = currentDelayJob
+            currentDelayRequestId = requestId
+            currentDelayJob = null
+            previous
+        }
+        previousJob?.cancel()
+
         if (!isRunning() || isReloading) {
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
+            synchronized(connectionTestLock) {
+                if (currentDelayRequestId == requestId) currentDelayRequestId = null
+            }
             return
         }
 
-        connectionTestScope.coroutineContext.cancelChildren()
-        connectionTestScope.launch {
+        val job = connectionTestScope.launch(start = CoroutineStart.LAZY) {
             var time = -1L
             var errorStr = ""
 
@@ -351,17 +367,26 @@ object CoreServiceManager {
                 country = null,
                 ipAddress = null,
             )
-            withContext(Dispatchers.Main.immediate) {
+            val canContinue = withContext(Dispatchers.Main.immediate) {
                 if (isRunning()) {
                     MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, initialResult, requestId)
+                    true
                 } else {
                     MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
-                    return@withContext
+                    false
                 }
             }
+            if (!canContinue) return@launch
 
             if (time >= 0) {
-                val endpoint = SpeedtestManager.getRemoteIPInfo()
+                val endpoint = try {
+                    SpeedtestManager.getRemoteIPInfo()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to fetch remote IP info", e)
+                    null
+                }
                 if (endpoint != null && (endpoint.country != null || endpoint.ipAddress != null)) {
                     ensureActive()
                     val fullResult = ConnectionTestResult(
@@ -373,15 +398,48 @@ object CoreServiceManager {
                     withContext(Dispatchers.Main.immediate) {
                         if (isRunning()) {
                             MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, fullResult, requestId)
+                        } else {
+                            MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
                         }
                     }
                 }
             }
-        }.invokeOnCompletion { cause ->
-            if (cause is CancellationException) {
-                MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
+
+            ensureActive()
+            withContext(Dispatchers.Main.immediate) {
+                if (isRunning()) {
+                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_FINISH, "", requestId)
+                } else {
+                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
+                }
             }
         }
+
+        synchronized(connectionTestLock) {
+            if (currentDelayRequestId == requestId) currentDelayJob = job
+            else job.cancel()
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_CANCEL, "", requestId)
+            }
+            synchronized(connectionTestLock) {
+                if (currentDelayRequestId == requestId) {
+                    currentDelayRequestId = null
+                    currentDelayJob = null
+                }
+            }
+        }
+        job.start()
+    }
+
+    private fun cancelV2rayDelay(requestId: String) {
+        if (requestId.isBlank()) return
+        val job = synchronized(connectionTestLock) {
+            if (currentDelayRequestId != requestId) return
+            currentDelayJob
+        }
+        job?.cancel()
     }
 
     /**
@@ -520,6 +578,10 @@ object CoreServiceManager {
                 AppConfig.MSG_MEASURE_DELAY -> {
                     if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
                     measureV2rayDelay(intent.getStringExtra("content").orEmpty())
+                }
+
+                AppConfig.MSG_MEASURE_DELAY_CANCEL -> {
+                    cancelV2rayDelay(intent.getStringExtra("content").orEmpty())
                 }
             }
 
