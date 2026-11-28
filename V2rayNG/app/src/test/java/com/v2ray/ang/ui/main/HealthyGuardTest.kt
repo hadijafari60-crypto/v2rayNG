@@ -46,6 +46,7 @@ class HealthyGuardTest {
         var refreshOutcome = RefreshOutcome.NO_BACKUP
 
         var probes = 0
+        var poolTests = 0
         var cancelledProbes = 0
         val cancelledProbeIds = mutableListOf<Long>()
         var picks = 0
@@ -76,6 +77,11 @@ class HealthyGuardTest {
                 delay(probeLatencyFor(index))
                 guard.onProbeResult(requestId, answer)
             }
+            return true
+        }
+
+        override fun startPoolTest(): Boolean {
+            poolTests++
             return true
         }
 
@@ -130,6 +136,34 @@ class HealthyGuardTest {
     private fun TestScope.advance(ms: Long) {
         advanceTimeBy(ms)
         runCurrent()
+    }
+
+    @Test
+    fun healthyPoolIsTestedEveryFifteenMinutes() = runTest {
+        val (p, g) = newGuard()
+        g.onRunning(true)
+
+        advance(899_999)
+        assertEquals(0, p.poolTests)
+
+        advance(1)
+        assertEquals(1, p.poolTests)
+
+        advance(900_000)
+        assertEquals(2, p.poolTests)
+    }
+
+    @Test
+    fun healthyPoolTestWaitsWhileAnotherBulkTestRuns() = runTest {
+        val (p, g) = newGuard { hasBulkTest = true }
+        g.onRunning(true)
+
+        advance(900_000)
+        assertEquals(0, p.poolTests)
+
+        p.hasBulkTest = false
+        advance(5_000)
+        assertEquals(1, p.poolTests)
     }
 
     @Test

@@ -49,6 +49,9 @@ interface GuardPorts {
 
     /** Starts a Healthy refresh. Returns false when one is already running. */
     fun startAutoRefresh(): Boolean
+
+    /** Starts a periodic test of the Healthy pool. Returns false when another test owns it. */
+    fun startPoolTest(): Boolean = false
 }
 
 data class GuardConfig(
@@ -68,6 +71,7 @@ data class GuardConfig(
     val autoRefreshBaseMs: Long = 600_000L,   // first automatic refresh interval: 10 minutes
     val autoRefreshMaxMs: Long = 3_600_000L,  // never wait longer than 1 hour
     val refreshWaitMaxMs: Long = 900_000L,    // safety net if a refresh never reports back
+    val poolTestIntervalMs: Long = 900_000L,  // test the Healthy pool every 15 minutes
 )
 
 /**
@@ -99,6 +103,7 @@ class HealthyGuard(
 
     private var dueAt = NEVER          // when the next check is due
     private var idleAt = NEVER         // when the next idle check is due
+    private var poolTestAt = NEVER     // when the next Healthy-pool test is due
     private var settleUntil = 0L       // no check before this (the tunnel is still coming up)
     private var connectedAt = 0L
     private var connectPending = false // the next check is the first one on a new connection
@@ -135,6 +140,7 @@ class HealthyGuard(
             probeWaiter = null
             dueAt = NEVER
             idleAt = NEVER
+            poolTestAt = NEVER
             blocked = null
             checking = false
             connectPending = false
@@ -150,6 +156,7 @@ class HealthyGuard(
         settleUntil = now + cfg.connectSettleMs
         dueAt = settleUntil
         idleAt = now + cfg.idleMs
+        poolTestAt = now + cfg.poolTestIntervalMs
         if (active) {
             wake.trySend(Unit)
         } else {
@@ -212,7 +219,8 @@ class HealthyGuard(
         while (true) {
             val checkAt = if (dueAt == NEVER) NEVER else maxOf(dueAt, settleUntil)
             val idleWakeAt = if (idleAt == NEVER) NEVER else maxOf(idleAt, settleUntil)
-            val target = minOf(checkAt, idleWakeAt)
+            val poolWakeAt = if (poolTestAt == NEVER) NEVER else maxOf(poolTestAt, settleUntil)
+            val target = minOf(checkAt, idleWakeAt, poolWakeAt)
             val now = ports.now
             if (target == NEVER) {
                 wake.receive()
@@ -223,11 +231,13 @@ class HealthyGuard(
                 continue
             }
             try {
-                if (checkAt <= now) {
-                    dueAt = NEVER
-                    runCheck()
-                } else {
-                    runIdle()
+                when {
+                    checkAt <= now -> {
+                        dueAt = NEVER
+                        runCheck()
+                    }
+                    idleWakeAt <= now -> runIdle()
+                    else -> runPoolTest()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -249,6 +259,25 @@ class HealthyGuard(
         }
         idleAt = NEVER // set again by a good result
         runCheck()
+    }
+
+    private suspend fun runPoolTest() {
+        if (!ports.isRunning) {
+            poolTestAt = NEVER
+            return
+        }
+        if (!ports.hasInternet()) {
+            poolTestAt = ports.now + cfg.noInternetRecheckMs
+            return
+        }
+        if (ports.refreshActive || ports.hasBulkTest || checking) {
+            poolTestAt = ports.now + cfg.deferMs
+            return
+        }
+        poolTestAt = ports.now + cfg.poolTestIntervalMs
+        if (!ports.startPoolTest()) {
+            poolTestAt = ports.now + cfg.deferMs
+        }
     }
 
     private suspend fun runCheck() {

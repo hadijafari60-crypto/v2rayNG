@@ -48,6 +48,7 @@ import com.v2ray.ang.ui.main.GuardPorts
 import com.v2ray.ang.ui.main.GuardSelection
 import com.v2ray.ang.ui.main.GuardSwitch
 import com.v2ray.ang.ui.main.HealthyGuard
+import com.v2ray.ang.ui.main.RefreshOutcome
 import com.v2ray.ang.ui.mobile.main.component.ServerGroupUiState
 import com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel
 import com.v2ray.ang.ui.mobile.main.component.buildServerRowUiModel
@@ -76,6 +77,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.PatternSyntaxException
 
@@ -228,6 +230,10 @@ class MainViewModel(
     // Maps the guard's monotonic probe token to the request ID understood by the service.
     private val guardProbeRequestIds = mutableMapOf<String, Long>()
     private val suspectUntil = ConcurrentHashMap<String, Long>()
+    private var healthyRefreshJob: Job? = null
+    private var healthyPoolTestJob: Job? = null
+    private var healthyPoolTestCompletion: CompletableDeferred<Boolean>? = null
+    private var healthyPoolTestRequestId: String? = null
     @Volatile
     private var manuallySelectedGuid: String? = null
     private var selectingFromGuard = false
@@ -235,7 +241,7 @@ class MainViewModel(
     private val healthyGuard = HealthyGuard(viewModelScope, object : GuardPorts {
         override val now: Long get() = SystemClock.elapsedRealtime()
         override val isRunning: Boolean get() = uiState.value.isRunning
-        override val refreshActive: Boolean get() = false
+        override val refreshActive: Boolean get() = healthyRefreshJob?.isActive == true
         override val hasBulkTest: Boolean get() = testRequests.isTesting
 
         override suspend fun hasInternet(): Boolean = hasPhysicalInternet()
@@ -261,38 +267,7 @@ class MainViewModel(
             GuardSelection(guid, storedMs, manual)
         }
 
-        override suspend fun pickBackup(): GuardSwitch? = withContext(ioDispatcher) {
-            val healthy = getSubscriptions().firstOrNull {
-                it.subscription.remarks == "Healthy"
-            } ?: return@withContext null
-            val currentGuid = getSelectServer() ?: return@withContext null
-            val currentProfile = decodeServerConfig(currentGuid)
-            val currentIdentity = currentProfile?.duplicateIdentity()
-            val now = SystemClock.elapsedRealtime()
-            suspectUntil.entries.removeIf { now >= it.value }
-
-            val bestGuid = getServerGuidList(healthy.guid)
-                .asSequence()
-                .filter { it != currentGuid && (suspectUntil[it] ?: 0L) <= now }
-                .mapNotNull { guid ->
-                    val delay = decodeAffiliationInfo(guid)?.testDelayMillis ?: 0L
-                    if (delay <= 0L) return@mapNotNull null
-                    val profile = decodeServerConfig(guid) ?: return@mapNotNull null
-                    if (currentIdentity != null && profile.duplicateIdentity() == currentIdentity) {
-                        return@mapNotNull null
-                    }
-                    guid to delay
-                }
-                .minByOrNull { it.second }
-                ?.first ?: return@withContext null
-
-            GuardSwitch(
-                bestGuid = bestGuid,
-                bestName = decodeServerConfig(bestGuid)?.remarks ?: bestGuid.take(6),
-                oldGuid = currentGuid,
-                oldName = currentProfile?.remarks ?: currentGuid.take(6),
-            )
-        }
+        override suspend fun pickBackup(): GuardSwitch? = findHealthyBackup()
 
         override fun markSuspect(guid: String) {
             suspectUntil[guid] = SystemClock.elapsedRealtime() + 300_000L
@@ -308,8 +283,8 @@ class MainViewModel(
             _connectRequests.tryEmit(Unit)
         }
 
-        // Automatic Healthy-pool refresh is wired in the next integration stage.
-        override fun startAutoRefresh(): Boolean = false
+        override fun startAutoRefresh(): Boolean = startHealthyRefresh()
+        override fun startPoolTest(): Boolean = startHealthyPoolTest()
     })
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -423,6 +398,11 @@ class MainViewModel(
 
             is MainServiceEvent.MeasureConfigCancelled -> {
                 if (testRequests.completeBulk(event.requestId) != null) {
+                    if (healthyPoolTestRequestId == event.requestId) {
+                        healthyPoolTestRequestId = null
+                        healthyPoolTestCompletion?.complete(false)
+                        healthyPoolTestCompletion = null
+                    }
                     cancelPendingTestResults()
                     resetTestStatus()
                 }
@@ -1064,6 +1044,165 @@ class MainViewModel(
 
     // ---------- Healthy connection guard ----------
 
+    private suspend fun findHealthyBackup(): GuardSwitch? = withContext(ioDispatcher) {
+        val healthy = getSubscriptions().firstOrNull {
+            it.subscription.remarks == "Healthy"
+        } ?: return@withContext null
+        val currentGuid = getSelectServer() ?: return@withContext null
+        val currentProfile = decodeServerConfig(currentGuid)
+        val currentIdentity = currentProfile?.duplicateIdentity()
+        val now = SystemClock.elapsedRealtime()
+        suspectUntil.entries.removeIf { now >= it.value }
+
+        val bestGuid = getServerGuidList(healthy.guid)
+            .asSequence()
+            .filter { it != currentGuid && (suspectUntil[it] ?: 0L) <= now }
+            .mapNotNull { guid ->
+                val delay = decodeAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                if (delay <= 0L) return@mapNotNull null
+                val profile = decodeServerConfig(guid) ?: return@mapNotNull null
+                if (currentIdentity != null && profile.duplicateIdentity() == currentIdentity) {
+                    return@mapNotNull null
+                }
+                guid to delay
+            }
+            .minByOrNull { it.second }
+            ?.first ?: return@withContext null
+
+        GuardSwitch(
+            bestGuid = bestGuid,
+            bestName = decodeServerConfig(bestGuid)?.remarks ?: bestGuid.take(6),
+            oldGuid = currentGuid,
+            oldName = currentProfile?.remarks ?: currentGuid.take(6),
+        )
+    }
+
+    private fun startHealthyPoolTest(): Boolean {
+        if (healthyRefreshJob?.isActive == true ||
+            healthyPoolTestJob?.isActive == true ||
+            testRequests.isTesting
+        ) return false
+
+        healthyPoolTestJob = viewModelScope.launch {
+            val groupId = withContext(ioDispatcher) {
+                getSubscriptions().firstOrNull { it.subscription.remarks == "Healthy" }?.guid
+            } ?: return@launch
+            runHealthyPoolTest(groupId)
+        }
+        return true
+    }
+
+    private fun startHealthyRefresh(): Boolean {
+        if (healthyRefreshJob?.isActive == true ||
+            healthyPoolTestJob?.isActive == true ||
+            testRequests.isTesting
+        ) return false
+
+        val healthy = getSubscriptions().firstOrNull {
+            it.subscription.remarks == "Healthy"
+        } ?: return false
+
+        healthyRefreshJob = viewModelScope.launch(ioDispatcher) {
+            var outcome = RefreshOutcome.FAILED_OR_CANCELLED
+            try {
+                if (!hasPhysicalInternet()) return@launch
+                val result = AngConfigManager.updateConfigViaSub(healthy)
+                if (result.successCount == 0 || result.configCount == 0) return@launch
+
+                setupGroupTab(forceRefresh = true).join()
+                if (getServerGuidList(healthy.guid).isEmpty()) {
+                    outcome = RefreshOutcome.NO_BACKUP
+                    return@launch
+                }
+                if (!runHealthyPoolTest(healthy.guid)) return@launch
+
+                outcome = if (findHealthyBackup() != null) {
+                    RefreshOutcome.BACKUP_FOUND
+                } else {
+                    RefreshOutcome.NO_BACKUP
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Automatic Healthy refresh failed", error)
+            } finally {
+                withContext(Dispatchers.Main.immediate) {
+                    healthyGuard.onRefreshFinished(outcome)
+                }
+            }
+        }
+        return true
+    }
+
+    private suspend fun runHealthyPoolTest(groupId: String): Boolean {
+        val serverGuids = withContext(ioDispatcher) { getServerGuidList(groupId) }
+        if (serverGuids.isEmpty()) return false
+
+        val request = withContext(Dispatchers.Main.immediate) {
+            if (testRequests.isTesting) return@withContext null
+            val started = testRequests.beginBulk(groupId)
+            healthyPoolTestRequestId = started.id
+            healthyPoolTestCompletion = CompletableDeferred()
+            _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+            started
+        } ?: return false
+        val completion = healthyPoolTestCompletion ?: return false
+
+        withContext(ioDispatcher) {
+            clearAllTestDelayResults(serverGuids)
+            val resetGuids = serverGuids.toHashSet()
+            cacheMutex.withLock {
+                groupDataCache[groupId]?.let { cached ->
+                    groupDataCache[groupId] = cached.map { server ->
+                        if (server.guid !in resetGuids || server.testDelayMillis == 0L) server
+                        else server.copy(testDelayMillis = 0L)
+                    }
+                }
+            }
+        }
+        withContext(Dispatchers.Main.immediate) {
+            mutableServerGroupState(groupId).update { current ->
+                current.copy(
+                    servers = current.servers.map { server ->
+                        if (server.testDelayMillis == 0L) server
+                        else server.copy(testDelayMillis = 0L)
+                    },
+                    rows = current.rows.map { row ->
+                        if (row.testDelayMillis == 0L) row
+                        else row.copy(testDelayMillis = 0L)
+                    }
+                )
+            }
+            sendMsg2TestService(
+                TestServiceMessage(
+                    key = AppConfig.MSG_MEASURE_CONFIG_START,
+                    subscriptionId = groupId,
+                    serverGuids = emptyList(),
+                    onlyTcp = false
+                ),
+                request.id
+            )
+        }
+
+        return try {
+            withTimeoutOrNull(HEALTHY_POOL_TEST_TIMEOUT_MS) { completion.await() } == true
+        } finally {
+            withContext(Dispatchers.Main.immediate) {
+                if (healthyPoolTestRequestId == request.id) {
+                    healthyPoolTestRequestId = null
+                    healthyPoolTestCompletion = null
+                    if (testRequests.completeBulk(request.id) != null) {
+                        sendMsg2TestService(
+                            TestServiceMessage(key = AppConfig.MSG_MEASURE_CONFIG_CANCEL),
+                            request.id
+                        )
+                        resetTestStatus()
+                    }
+                }
+            }
+        }
+    }
+
     private fun startGuardProbe(probeId: Long): Boolean {
         if (!uiState.value.isRunning || testRequests.isTesting) return false
         val serviceRequestId = testRequests.beginCurrent()
@@ -1122,6 +1261,11 @@ class MainViewModel(
         guardProbeRequestIds.clear()
         val currentRequestId = testRequests.currentRequestId
         if (currentRequestId != null) cancelCurrentServerPingService(currentRequestId)
+        healthyRefreshJob?.cancel()
+        healthyPoolTestJob?.cancel()
+        healthyPoolTestCompletion?.complete(false)
+        healthyPoolTestCompletion = null
+        healthyPoolTestRequestId = null
         bulkTestJob?.cancel()
         bulkTestJob = null
         testRequests.cancelBulk()
@@ -1207,6 +1351,11 @@ class MainViewModel(
 
     private fun onTestsFinished(requestId: String) {
         if (testRequests.completeBulk(requestId) == null) return
+        if (healthyPoolTestRequestId == requestId) {
+            healthyPoolTestRequestId = null
+            healthyPoolTestCompletion?.complete(true)
+            healthyPoolTestCompletion = null
+        }
         resetTestStatus()
         viewModelScope.launch(ioDispatcher) {
             cacheMutex.withLock { groupDataCache.clear() }
@@ -1409,5 +1558,6 @@ class MainViewModel(
     private companion object {
         const val SEARCH_QUERY_KEY = "main_search_query"
         const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
+        const val HEALTHY_POOL_TEST_TIMEOUT_MS = 300_000L
     }
 }
