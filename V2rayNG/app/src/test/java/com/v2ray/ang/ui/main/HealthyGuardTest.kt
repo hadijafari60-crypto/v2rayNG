@@ -234,6 +234,7 @@ class HealthyGuardTest {
         }
         g.onRunning(true)
         advance(5_000)
+        p.hasBulkTest = true // the manual operation that superseded the guard probe
         g.onProbeCancelled(1L)
         runCurrent()
         advance(20_000)
