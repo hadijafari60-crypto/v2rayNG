@@ -51,6 +51,7 @@ import com.v2ray.ang.ui.main.GuardSwitch
 import com.v2ray.ang.ui.main.HealthyGuard
 import com.v2ray.ang.ui.main.RefreshOutcome
 import com.v2ray.ang.ui.main.TrafficActivityMonitor
+import com.v2ray.ang.ui.main.sumProxyDownlinkBytes
 import com.v2ray.ang.ui.mobile.main.component.ServerGroupUiState
 import com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel
 import com.v2ray.ang.ui.mobile.main.component.buildServerRowUiModel
@@ -304,10 +305,7 @@ class MainViewModel(
                     if (!CoreServiceManager.isRunning()) {
                         null
                     } else {
-                        CoreServiceManager.queryAllOutboundTrafficStats()
-                            .asSequence()
-                            .filter { it.tag == "proxy" && it.direction.equals("downlink", ignoreCase = true) }
-                            .sumOf { it.value.coerceAtLeast(0L) }
+                        sumProxyDownlinkBytes(CoreServiceManager.queryAllOutboundTrafficStats())
                     }
                 }.getOrNull()
 
