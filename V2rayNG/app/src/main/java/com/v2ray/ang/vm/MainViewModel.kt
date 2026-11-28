@@ -1092,10 +1092,24 @@ class MainViewModel(
         return true
     }
 
+    /**
+     * The guard has already received the probe result when it asks for a refresh, but the service
+     * may still be enriching that result with IP metadata. Release only that guard-owned request;
+     * never cancel a user-started current-server test.
+     */
+    private fun releaseGuardProbeBeforeRefresh(): Boolean {
+        val requestId = testRequests.currentRequestId ?: return true
+        if (guardProbeRequestIds.remove(requestId) == null) return false
+        cancelCurrentServerPingService(requestId)
+        if (testRequests.completeCurrent(requestId)) resetTestStatus()
+        return true
+    }
+
     private fun startHealthyRefresh(): Boolean {
         if (healthyRefreshJob?.isActive == true ||
             healthyPoolTestJob?.isActive == true ||
-            testRequests.isTesting
+            testRequests.bulk != null ||
+            !releaseGuardProbeBeforeRefresh()
         ) return false
 
         val healthy = getSubscriptions().firstOrNull {
