@@ -20,6 +20,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.LocateTarget
@@ -74,6 +75,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay as coroutineDelay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -237,6 +239,8 @@ class MainViewModel(
     @Volatile
     private var manuallySelectedGuid: String? = null
     private var selectingFromGuard = false
+    private val trafficActivityMonitor = TrafficActivityMonitor()
+    private var trafficMonitorJob: Job? = null
 
     private val healthyGuard = HealthyGuard(viewModelScope, object : GuardPorts {
         override val now: Long get() = SystemClock.elapsedRealtime()
@@ -245,7 +249,7 @@ class MainViewModel(
         override val hasBulkTest: Boolean get() = testRequests.isTesting
 
         override suspend fun hasInternet(): Boolean = hasPhysicalInternet()
-        override fun recentDownBytes(): Long = 0L
+        override fun recentDownBytes(): Long = trafficActivityMonitor.consumeRecentDownBytes()
 
         override fun log(message: String) {
             LogUtil.w(AppConfig.TAG, "Healthy: $message")
@@ -286,6 +290,47 @@ class MainViewModel(
         override fun startAutoRefresh(): Boolean = startHealthyRefresh()
         override fun startPoolTest(): Boolean = startHealthyPoolTest()
     })
+
+    private fun startTrafficMonitor() {
+        if (trafficMonitorJob?.isActive == true) return
+        trafficActivityMonitor.reset()
+        trafficMonitorJob = viewModelScope.launch(ioDispatcher) {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                if (!uiState.value.isRunning) break
+
+                val downBytes = runCatching {
+                    if (!CoreServiceManager.isRunning()) {
+                        null
+                    } else {
+                        CoreServiceManager.queryAllOutboundTrafficStats()
+                            .asSequence()
+                            .filter { it.direction.equals("downlink", ignoreCase = true) }
+                            .sumOf { it.value.coerceAtLeast(0L) }
+                    }
+                }.getOrNull()
+
+                if (downBytes != null) {
+                    val stalled = trafficActivityMonitor.onTrafficSample(
+                        downBytes,
+                        SystemClock.elapsedRealtime()
+                    )
+                    if (stalled) {
+                        withContext(Dispatchers.Main.immediate) {
+                            if (uiState.value.isRunning) healthyGuard.onStall()
+                        }
+                    }
+                }
+                coroutineDelay(TRAFFIC_STATS_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun stopTrafficMonitor() {
+        trafficMonitorJob?.cancel()
+        trafficMonitorJob = null
+        trafficActivityMonitor.reset()
+    }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -1415,10 +1460,12 @@ class MainViewModel(
                 else if (running) MainStatus.Connected else MainStatus.Disconnected
             )
         }
+        if (running) startTrafficMonitor() else stopTrafficMonitor()
     }
 
     override fun onCleared() {
         healthyGuard.onRunning(false)
+        stopTrafficMonitor()
         unregisterNetworkCallback()
         setupGroupJob?.cancel()
         preloadJob?.cancel()
@@ -1574,5 +1621,6 @@ class MainViewModel(
         const val SEARCH_QUERY_KEY = "main_search_query"
         const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
         const val HEALTHY_POOL_TEST_TIMEOUT_MS = 300_000L
+        const val TRAFFIC_STATS_POLL_INTERVAL_MS = 5_000L
     }
 }
