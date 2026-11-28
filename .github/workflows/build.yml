@@ -94,6 +94,7 @@ jobs:
         ./gradlew :app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin
 
     - name: Decode Keystore
+      if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
       uses: timheuer/base64-to-file@v2.0.0
       id: android_keystore
       with:
@@ -101,6 +102,7 @@ jobs:
         encodedString: ${{ secrets.APP_KEYSTORE_BASE64 }}
 
     - name: Build APK
+      if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
       run: |
         cd ${{ github.workspace }}/V2rayNG
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
@@ -109,6 +111,7 @@ jobs:
         ./gradlew assembleRelease -Pandroid.injected.signing.store.file=${{ steps.android_keystore.outputs.filePath }} -Pandroid.injected.signing.store.password=${{ secrets.APP_KEYSTORE_PASSWORD }} -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
     
     - name: Upload arm64-v8a APK
+      if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
       uses: actions/upload-artifact@v7
       if: ${{  success() }}
       with:
@@ -116,6 +119,7 @@ jobs:
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*arm64-v8a*.apk
 
     - name: Upload armeabi-v7a APK
+      if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
       uses: actions/upload-artifact@v7
       if: ${{  success() }}
       with:
@@ -123,6 +127,7 @@ jobs:
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*armeabi-v7a*.apk
 
     - name: Upload x86 APK
+      if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
       uses: actions/upload-artifact@v7
       if: ${{  success() }}
       with:
@@ -130,6 +135,7 @@ jobs:
         path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*x86*.apk
 
     - name: Upload universal APK
+      if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
       uses: actions/upload-artifact@v7
       if: ${{ success() }}
       with:
