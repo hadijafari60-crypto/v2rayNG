@@ -227,6 +227,20 @@ class HealthyGuardTest {
     }
 
     @Test
+    fun cancelledGuardProbeIsDeferredInsteadOfTriggeringFailover() = runTest {
+        val (p, g) = newGuard {
+            probeLatencyMs = 5_000L
+            probeAnswer = { -1L }
+        }
+        g.onRunning(true)
+        advance(5_000)
+        g.onProbeCancelled(1L)
+        runCurrent()
+        advance(20_000)
+        assertTrue(p.switches.isEmpty())
+    }
+
+    @Test
     fun aBusyTestSkipsGuardProbeWithoutTreatingItAsServerFailure() = runTest {
         val (p, g) = newGuard {
             allowProbeStart = false

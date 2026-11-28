@@ -227,7 +227,8 @@ class MainViewModel(
 
     // Maps the guard's monotonic probe token to the request ID understood by the service.
     private val guardProbeRequestIds = mutableMapOf<String, Long>()
-    private val suspectUntil = mutableMapOf<String, Long>()
+    private val suspectUntil = ConcurrentHashMap<String, Long>()
+    @Volatile
     private var manuallySelectedGuid: String? = null
     private var selectingFromGuard = false
 
@@ -313,17 +314,23 @@ class MainViewModel(
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            healthyGuard.onNetworkChanged()
+            notifyHealthyNetworkChanged()
         }
 
         override fun onLost(network: Network) {
-            healthyGuard.onNetworkChanged()
+            notifyHealthyNetworkChanged()
         }
 
         override fun onCapabilitiesChanged(
             network: Network,
             networkCapabilities: NetworkCapabilities
         ) {
+            notifyHealthyNetworkChanged()
+        }
+    }
+
+    private fun notifyHealthyNetworkChanged() {
+        viewModelScope.launch(Dispatchers.Main.immediate) {
             healthyGuard.onNetworkChanged()
         }
     }
