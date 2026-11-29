@@ -1206,7 +1206,7 @@ class MainViewModel(
             !releaseGuardProbeBeforeRefresh()
         ) {
             if (testRequests.isTesting || healthyPoolTestJob?.isActive == true) {
-                toast(R.string.toast_test_in_progress)
+                toast(R.string.connection_test_testing)
             }
             return false
         }
