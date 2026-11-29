@@ -49,6 +49,7 @@ fun MainScreen(
 ) {
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val groups = uiState.groups
+    val isHealthyGroup = groups.firstOrNull { it.id == uiState.selectedGroupId }?.remarks == "Healthy"
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
     val homeServers by mainViewModel.serversForGroup(uiState.selectedGroupId).collectAsStateWithLifecycle()
@@ -224,7 +225,9 @@ fun MainScreen(
                                     if (uiState.isHealthyRefreshing) onAction(MainAction.RefreshHealthy)
                                 }
                                 uiState.isHealthyRefreshing -> onAction(MainAction.RefreshHealthy)
-                                homeServers.any { it.guid == selectedGuid && it.testDelayMillis > 0L } ->
+                                isHealthyGroup && homeServers.any {
+                                    it.guid == selectedGuid && it.testDelayMillis > 0L
+                                } ->
                                     onAction(MainAction.ToggleService)
                                 else -> onAction(MainAction.RefreshHealthy)
                             }
