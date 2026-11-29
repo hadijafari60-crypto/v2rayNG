@@ -244,8 +244,17 @@ class MainViewModel(
 
     fun refreshHealthyPool() = healthyManager.refresh()
 
-    fun selectedServerName(): String =
-        _uiState.value.selectedGuid?.let { MmkvManager.decodeServerConfig(it)?.remarks }.orEmpty()
+    fun selectedServerDetails(): String =
+        _uiState.value.selectedGuid
+            ?.let(MmkvManager::decodeServerConfig)
+            ?.let { profile ->
+                val endpoint = profile.server
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { profile.getServerAddressAndPort() }
+                listOfNotNull(profile.remarks.takeIf(String::isNotBlank), endpoint)
+                    .joinToString(" · ")
+            }
+            .orEmpty()
 
     private fun createHealthyManagerPorts() = object : HealthyManager.Ports {
         override suspend fun healthyServerGuids(): List<String> =
