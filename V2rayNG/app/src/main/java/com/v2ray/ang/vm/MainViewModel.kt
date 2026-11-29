@@ -243,9 +243,9 @@ class MainViewModel(
     private var healthyPoolTestJob: Job? = null
     private var healthyPoolTestCompletion: CompletableDeferred<Boolean>? = null
     private var healthyPoolTestRequestId: String? = null
-    private var healthyConnectOnFirstGood = false
-    private var healthyConnectionChosenDuringRefresh = false
-    private var healthyRefreshUserSelection: String? = null
+    @Volatile private var healthyConnectOnFirstGood = false
+    @Volatile private var healthyConnectionChosenDuringRefresh = false
+    @Volatile private var healthyRefreshUserSelection: String? = null
     @Volatile
     private var manuallySelectedGuid: String? = null
     private var selectingFromGuard = false
@@ -1617,6 +1617,7 @@ class MainViewModel(
 
     private fun onTestsFinished(requestId: String) {
         if (testRequests.completeBulk(requestId) == null) return
+        cancelPendingTestResults()
         if (healthyPoolTestRequestId == requestId) {
             healthyPoolTestRequestId = null
             healthyPoolTestCompletion?.complete(true)
