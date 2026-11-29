@@ -119,7 +119,10 @@ class HealthyManager(
                 ensureMaintenance(healthy)
 
                 if (healthy.isNotEmpty()) {
-                    _state.update { it.copy(phase = Phase.TESTING_HEALTHY, totalCount = healthy.size) }
+                    _state.update { current ->
+                        if (current.phase == Phase.FAILED) current
+                        else current.copy(phase = Phase.TESTING_HEALTHY, totalCount = healthy.size)
+                    }
                     healthyTestsFinished.first { it }
                     val healthySet = healthy.toHashSet()
                     val best = rankCandidates(resultsFlow.value.filterKeys(healthySet::contains), 1).firstOrNull()

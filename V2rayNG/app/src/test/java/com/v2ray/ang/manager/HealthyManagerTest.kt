@@ -80,10 +80,12 @@ class HealthyManagerTest {
         var updateCount = 0
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val ports = FakePorts(
+            all = listOf("fast"),
             refresh = {
                 updateCount++
                 updateGate.await()
             },
+            testAction = { guids, onResult -> guids.forEach { onResult(it, 100L) } },
         )
         val manager = HealthyManager(scope, ports)
 
@@ -105,6 +107,7 @@ class HealthyManagerTest {
         var saveCount = 0
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val ports = FakePorts(
+            healthy = listOf("existing"),
             internetAvailable = false,
             testAction = { _, _ -> testCount++ },
             saveAction = { saveCount++ },
@@ -124,6 +127,7 @@ class HealthyManagerTest {
 
     private class FakePorts(
         private val healthy: List<String> = emptyList(),
+        private val all: List<String> = emptyList(),
         private val refresh: suspend () -> Unit = {},
         private val testAction: suspend (List<String>, (String, Long) -> Unit) -> Unit = { _, _ -> },
         private val connectAction: suspend (String) -> Unit = {},
@@ -131,7 +135,7 @@ class HealthyManagerTest {
         private val saveAction: suspend (List<String>) -> Unit = {},
     ) : HealthyManager.Ports {
         override suspend fun healthyServerGuids() = healthy
-        override suspend fun allServerGuids() = emptyList<String>()
+        override suspend fun allServerGuids() = all
         override suspend fun hasInternetConnectivity() = internetAvailable
         override suspend fun refreshSubscriptions() = refresh()
         override suspend fun testServers(
