@@ -309,10 +309,12 @@ class HealthyManager(
 
     private fun recordResult(guid: String, delayMillis: Long) {
         if (guid.isBlank()) return
-        synchronized(resultLock) {
+        val successfulCount = synchronized(resultLock) {
             testedResults[guid] = delayMillis
             resultsFlow.value = testedResults.toMap()
+            testedResults.values.count { it > 0L }.coerceAtMost(config.targetPoolSize)
         }
+        _state.update { it.copy(healthyCount = successfulCount) }
     }
 
     private suspend fun connectAutomatically(generation: Long, guid: String) {
