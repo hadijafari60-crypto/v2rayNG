@@ -53,6 +53,7 @@ import com.v2ray.ang.ui.main.HealthyGuard
 import com.v2ray.ang.ui.main.RefreshOutcome
 import com.v2ray.ang.ui.main.TrafficActivityMonitor
 import com.v2ray.ang.ui.main.sumProxyDownlinkBytes
+import com.v2ray.ang.ui.main.sumProxyUplinkBytes
 import com.v2ray.ang.ui.mobile.main.component.ServerGroupUiState
 import com.v2ray.ang.ui.mobile.main.component.ServerRowUiModel
 import com.v2ray.ang.ui.mobile.main.component.buildServerRowUiModel

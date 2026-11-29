@@ -51,8 +51,6 @@ class TrafficActivityMonitorTest {
         assertEquals(0L, monitor.consumeRecentDownBytes())
         assertFalse(monitor.onTrafficSample(0L, 100_000L))
     }
-}
-
 
     @Test
     fun sumsOnlyProxyUplinkTraffic() {
@@ -65,3 +63,4 @@ class TrafficActivityMonitorTest {
 
         assertEquals(120L, sumProxyUplinkBytes(stats))
     }
+}
