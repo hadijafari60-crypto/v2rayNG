@@ -100,6 +100,19 @@ jobs:
         chmod 755 gradlew
         ./gradlew :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a
 
+    - name: Run Play Store debug smoke tests on Android emulator
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 35
+        target: google_apis
+        arch: x86_64
+        profile: pixel_2
+        disable-animations: true
+        script: |
+          adb shell pm grant com.v2ray.ang android.permission.POST_NOTIFICATIONS || true
+          cd V2rayNG
+          ./gradlew :app:connectedPlaystoreDebugAndroidTest
+
     - name: Upload Play Store debug ARM64 APK
       uses: actions/upload-artifact@v7
       with:
