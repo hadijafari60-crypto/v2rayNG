@@ -93,6 +93,21 @@ jobs:
         cd ${{ github.workspace }}/V2rayNG
         ./gradlew :app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin
 
+    - name: Build Play Store debug APK
+      run: |
+        cd ${{ github.workspace }}/V2rayNG
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties
+        chmod 755 gradlew
+        ./gradlew :app:assemblePlaystoreDebug
+
+    - name: Upload Play Store debug APK
+      uses: actions/upload-artifact@v7
+      with:
+        name: playstore-debug-apk
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
+        if-no-files-found: error
+        retention-days: 14
+
     - name: Decode Keystore
       if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
       uses: timheuer/base64-to-file@v2.0.0
