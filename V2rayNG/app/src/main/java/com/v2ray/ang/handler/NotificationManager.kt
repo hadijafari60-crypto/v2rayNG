@@ -13,9 +13,11 @@ import androidx.core.app.NotificationCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.dto.TrafficStats
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.toSpeedString
+import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.ui.mobile.main.MainActivity
 import com.v2ray.ang.util.LogUtil
@@ -35,6 +37,8 @@ object NotificationManager {
     private const val QUERY_INTERVAL_MS = 3000L
 
     private var lastQueryTime = 0L
+    private var totalUploadedBytes = 0L
+    private var totalDownloadedBytes = 0L
     private var mBuilder: NotificationCompat.Builder? = null
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
@@ -44,7 +48,6 @@ object NotificationManager {
      * @param currentConfig The current profile configuration.
      */
     fun startSpeedNotification() {
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) != true) return
         if (speedNotificationJob != null || CoreServiceManager.isRunning() == false) return
 
         var lastZeroSpeed = false
@@ -66,6 +69,8 @@ object NotificationManager {
 
         // Reset last query time to avoid querying stats too soon after showing the notification
         lastQueryTime = System.currentTimeMillis()
+        totalUploadedBytes = 0L
+        totalDownloadedBytes = 0L
 
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
@@ -265,8 +270,30 @@ object NotificationManager {
 
         val proxyTotal = proxyUplink + proxyDownlink
         val directTotal = directUplink + directDownlink
+        val uploadedThisInterval = proxyUplink + directUplink
+        val downloadedThisInterval = proxyDownlink + directDownlink
+        totalUploadedBytes += uploadedThisInterval
+        totalDownloadedBytes += downloadedThisInterval
+
         val zeroSpeed = proxyTotal + directTotal == 0L
-        if (!zeroSpeed || !lastZeroSpeed) {
+        val uploadSpeed = (uploadedThisInterval / sinceLastQueryInSeconds).toLong()
+        val downloadSpeed = (downloadedThisInterval / sinceLastQueryInSeconds).toLong()
+        getService()?.let { service ->
+            MessageHelper.sendMsg2UI(
+                service,
+                AppConfig.MSG_TRAFFIC_STATS,
+                TrafficStats(
+                    uploadBytesPerSecond = uploadSpeed,
+                    downloadBytesPerSecond = downloadSpeed,
+                    uploadedBytes = totalUploadedBytes,
+                    downloadedBytes = totalDownloadedBytes,
+                )
+            )
+        }
+
+        if ((!zeroSpeed || !lastZeroSpeed) &&
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true
+        ) {
             val text = StringBuilder()
             appendSpeedString(
                 text, AppConfig.TAG_PROXY,
