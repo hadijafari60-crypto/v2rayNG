@@ -593,4 +593,18 @@
     <string name="action_more">بیشتر</string>
     <string name="action_clear">پاک کردن</string>
     <string name="connection_connected_tv">متصل است</string>
+
+    <!-- داشبورد اتصال سالم -->
+    <string name="healthy_dashboard_connection">اتصال</string>
+    <string name="healthy_dashboard_connected">متصل</string>
+    <string name="healthy_dashboard_no_server">سروری انتخاب نشده است</string>
+    <string name="healthy_dashboard_pool">مجموعه سالم</string>
+    <string name="healthy_dashboard_pool_count">%1$d/50</string>
+    <string name="healthy_dashboard_subscriptions_updated">اشتراک‌ها به‌روز شدند</string>
+    <string name="healthy_dashboard_updating_subscriptions">در حال به‌روزرسانی اشتراک‌ها…</string>
+    <string name="healthy_dashboard_tested">تست‌شده %1$d/%2$d</string>
+    <string name="healthy_dashboard_download">↓ دانلود</string>
+    <string name="healthy_dashboard_upload">↑ آپلود</string>
+    <string name="healthy_dashboard_downloaded">حجم دانلود</string>
+    <string name="healthy_dashboard_uploaded">حجم آپلود</string>
 </resources>
