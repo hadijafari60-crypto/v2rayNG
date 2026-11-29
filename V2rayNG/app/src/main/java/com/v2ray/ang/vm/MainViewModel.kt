@@ -57,9 +57,7 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -222,8 +220,8 @@ class MainViewModel(
         val continuation: CancellableContinuation<Unit>,
     )
     private val healthyTestRequests = ConcurrentHashMap<String, HealthyTestRequest>()
-    private val _healthyConnectRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val healthyConnectRequests: SharedFlow<String> = _healthyConnectRequests
+    private val healthyConnectChannel = Channel<String>(Channel.CONFLATED)
+    val healthyConnectRequests = healthyConnectChannel.receiveAsFlow()
     private val healthyManager = HealthyManager(viewModelScope, createHealthyManagerPorts())
     val healthyState = healthyManager.state
 
@@ -296,7 +294,7 @@ class MainViewModel(
             check(MmkvManager.decodeServerConfig(guid) != null) { "Selected server no longer exists: $guid" }
             MmkvManager.setSelectServer(guid)
             _uiState.update { it.copy(selectedGuid = guid) }
-            _healthyConnectRequests.emit(guid)
+            healthyConnectChannel.trySend(guid)
         }
 
         override suspend fun selectManually(guid: String) {
@@ -1177,6 +1175,7 @@ class MainViewModel(
             if (request.continuation.isActive) request.continuation.cancel(CancellationException("MainViewModel cleared"))
         }
         healthyTestRequests.clear()
+        healthyConnectChannel.close()
         unregisterServiceReceiver()
         super.onCleared()
     }
