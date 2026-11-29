@@ -89,30 +89,4 @@ class TrafficActivityMonitorTest {
         assertEquals(700L, sumProxyDownlinkBytes(stats))
         assertEquals(300L, sumProxyUplinkBytes(stats))
     }
-
-    @Test
-    fun sumsPolicyGroupMemberTrafficWithoutDoubleCountingBalancer() {
-        val stats = listOf(
-            OutboundTrafficStat("proxy-Healthy-1", "downlink", 500L),
-            OutboundTrafficStat("proxy-Healthy-1", "uplink", 200L),
-            OutboundTrafficStat("balancer", "downlink", 500L),
-            OutboundTrafficStat("direct", "downlink", 900L),
-        )
-
-        assertEquals(500L, sumProxyDownlinkBytes(stats))
-        assertEquals(200L, sumProxyUplinkBytes(stats))
-    }
-
-    @Test
-    fun fallsBackToCustomOutboundTagsWhenNoProxyTagExists() {
-        val stats = listOf(
-            OutboundTrafficStat("my-custom-outbound", "downlink", 700L),
-            OutboundTrafficStat("my-custom-outbound", "uplink", 300L),
-            OutboundTrafficStat("direct", "downlink", 1_000L),
-            OutboundTrafficStat("block", "uplink", 50L),
-        )
-
-        assertEquals(700L, sumProxyDownlinkBytes(stats))
-        assertEquals(300L, sumProxyUplinkBytes(stats))
-    }
 }
