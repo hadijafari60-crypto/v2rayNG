@@ -14,6 +14,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.GroupMapItem
@@ -33,6 +34,7 @@ import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.handler.SubscriptionUpdater
+import com.v2ray.ang.manager.HealthyManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainServiceEvent
@@ -51,9 +53,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,6 +72,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.util.regex.PatternSyntaxException
 
 internal fun locateProfileGroupId(subscriptionId: String, groups: List<GroupMapItem>): String? {
@@ -209,10 +217,108 @@ class MainViewModel(
 
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
+    private data class HealthyTestRequest(
+        val onResult: (String, Long) -> Unit,
+        val continuation: CancellableContinuation<Unit>,
+    )
+    private val healthyTestRequests = ConcurrentHashMap<String, HealthyTestRequest>()
+    private val _healthyConnectRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val healthyConnectRequests: SharedFlow<String> = _healthyConnectRequests
+    private val healthyManager = HealthyManager(viewModelScope, createHealthyManagerPorts())
+    val healthyState = healthyManager.state
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
     internal suspend fun awaitInitialProfilePage() = initialPageReady.await()
+
+    fun connectHealthy() = healthyManager.connect()
+
+    fun selectManualServer(guid: String) = healthyManager.selectManually(guid)
+
+    fun refreshHealthyPool() = healthyManager.refresh()
+
+    private fun createHealthyManagerPorts() = object : HealthyManager.Ports {
+        override suspend fun healthyServerGuids(): List<String> =
+            MmkvManager.decodeServerList(getOrCreateHealthyGroupId())
+
+        override suspend fun allServerGuids(): List<String> =
+            withContext(ioDispatcher) {
+                MmkvManager.decodeAllServerList().distinct().filter {
+                    MmkvManager.decodeServerConfig(it) != null
+                }
+            }
+
+        override suspend fun refreshSubscriptions() {
+            withContext(ioDispatcher) { AngConfigManager.updateConfigViaSubAll() }
+            setupGroupTab(forceRefresh = true).join()
+        }
+
+        override suspend fun testServers(
+            guids: List<String>,
+            onResult: (guid: String, delayMillis: Long) -> Unit,
+        ) {
+            val targets = guids.distinct().filter(String::isNotBlank)
+            if (targets.isEmpty()) return
+            suspendCancellableCoroutine { continuation ->
+                val requestId = Utils.getUuid()
+                healthyTestRequests[requestId] = HealthyTestRequest(onResult, continuation)
+                continuation.invokeOnCancellation { healthyTestRequests.remove(requestId) }
+                sendMsg2TestService(
+                    TestServiceMessage(
+                        key = AppConfig.MSG_MEASURE_CONFIG_START,
+                        serverGuids = targets,
+                    ),
+                    requestId,
+                )
+            }
+        }
+
+        override suspend fun sortByTestResults() {
+            withContext(ioDispatcher) {
+                (listOf(AppConfig.DEFAULT_SUBSCRIPTION_ID) + MmkvManager.decodeSubsList())
+                    .distinct()
+                    .forEach(AngConfigManager::sortByTestResultsForSub)
+            }
+        }
+
+        override suspend fun saveHealthyServerGuids(guids: List<String>) {
+            val groupId = getOrCreateHealthyGroupId()
+            val valid = guids.distinct().filter { MmkvManager.decodeServerConfig(it) != null }
+            MmkvManager.encodeServerList(valid.toMutableList(), groupId)
+            setupGroupTab(forceRefresh = true).join()
+        }
+
+        override suspend fun disconnect() {
+            LauncherManager.stopService(app)
+        }
+
+        override suspend fun connect(guid: String) {
+            check(MmkvManager.decodeServerConfig(guid) != null) { "Selected server no longer exists: $guid" }
+            MmkvManager.setSelectServer(guid)
+            _uiState.update { it.copy(selectedGuid = guid) }
+            _healthyConnectRequests.emit(guid)
+        }
+
+        override suspend fun selectManually(guid: String) {
+            check(MmkvManager.decodeServerConfig(guid) != null) { "Selected server no longer exists: $guid" }
+            MmkvManager.setSelectServer(guid)
+            _uiState.update { it.copy(selectedGuid = guid) }
+        }
+    }
+
+    private fun getOrCreateHealthyGroupId(): String {
+        val stored = MmkvManager.decodeSettingsString(HEALTHY_GROUP_ID_KEY).orEmpty()
+        if (stored.isNotBlank() && MmkvManager.decodeSubscription(stored) != null) return stored
+
+        val id = Utils.getUuid()
+        MmkvManager.encodeSubscription(
+            id,
+            SubscriptionItem(remarks = HEALTHY_GROUP_NAME, url = "", enabled = false),
+        )
+        MmkvManager.encodeServerList(mutableListOf(), id)
+        MmkvManager.encodeSettings(HEALTHY_GROUP_ID_KEY, id)
+        return id
+    }
 
     // ---------- Service events ----------
     init {
@@ -254,6 +360,11 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
+                healthyTestRequests[event.requestId]?.let { request ->
+                    runCatching { request.onResult(event.result.guid, event.result.delayMillis) }
+                        .onFailure { LogUtil.e(AppConfig.TAG, "Healthy test result callback failed", it) }
+                    return
+                }
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
                 queueTestResult(event.result, request)
             }
@@ -265,6 +376,10 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigFinish -> {
+                healthyTestRequests.remove(event.requestId)?.let { request ->
+                    if (request.continuation.isActive) request.continuation.resume(Unit)
+                    return
+                }
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
                 val scheduledFlush = testResultFlushJob
                 testResultFlushJob = viewModelScope.launch {
@@ -280,6 +395,12 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigCancelled -> {
+                healthyTestRequests.remove(event.requestId)?.let { request ->
+                    if (request.continuation.isActive) {
+                        request.continuation.resumeWithException(IllegalStateException("Healthy server test was cancelled"))
+                    }
+                    return
+                }
                 if (testRequests.completeBulk(event.requestId) != null) {
                     cancelPendingTestResults()
                     resetTestStatus()
@@ -1051,6 +1172,11 @@ class MainViewModel(
         reloadJob?.cancel()
         filterJob?.cancel()
         cancelAllPing()
+        healthyManager.close()
+        healthyTestRequests.values.forEach { request ->
+            if (request.continuation.isActive) request.continuation.cancel(CancellationException("MainViewModel cleared"))
+        }
+        healthyTestRequests.clear()
         unregisterServiceReceiver()
         super.onCleared()
     }
@@ -1191,5 +1317,7 @@ class MainViewModel(
     private companion object {
         const val SEARCH_QUERY_KEY = "main_search_query"
         const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
+        const val HEALTHY_GROUP_ID_KEY = "healthy_manager_group_id"
+        const val HEALTHY_GROUP_NAME = "Healthy"
     }
 }

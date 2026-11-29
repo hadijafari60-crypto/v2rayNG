@@ -8,6 +8,7 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.Composable
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
@@ -46,6 +47,7 @@ import com.v2ray.ang.ui.mobile.SubSettingActivity
 import com.v2ray.ang.ui.mobile.UserAssetActivity
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.launch
 
 open class MainActivity : HelperBaseComponentActivity() {
 
@@ -88,6 +90,11 @@ open class MainActivity : HelperBaseComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mainViewModel.onAction(MainAction.Initialize)
+        lifecycleScope.launch {
+            mainViewModel.healthyConnectRequests.collect {
+                LauncherManager.restartServiceOrStart(this@MainActivity, ::requestServiceStart)
+            }
+        }
 
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
     }
@@ -159,7 +166,7 @@ open class MainActivity : HelperBaseComponentActivity() {
         if (mainViewModel.uiState.value.isRunning) {
             LauncherManager.stopService(this)
         } else {
-            requestServiceStart()
+            mainViewModel.connectHealthy()
         }
     }
 
@@ -261,8 +268,7 @@ open class MainActivity : HelperBaseComponentActivity() {
     private fun setSelectServer(guid: String) {
         val selected = mainViewModel.uiState.value.selectedGuid
         if (guid != selected) {
-            mainViewModel.updateSelectedGuid(guid)
-            LauncherManager.restartService(this)
+            mainViewModel.selectManualServer(guid)
         }
     }
 
