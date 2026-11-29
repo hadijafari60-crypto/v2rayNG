@@ -218,11 +218,12 @@ fun MainScreen(
                         servers = homeServers,
                         selectedGuid = selectedGuid,
                         onMainButtonClick = {
-                            if (isRunning) {
-                                onAction(MainAction.ToggleService)
-                                if (uiState.isHealthyRefreshing) onAction(MainAction.RefreshHealthy)
-                            } else {
-                                onAction(MainAction.RefreshHealthy)
+                            when {
+                                isRunning -> onAction(MainAction.ToggleService)
+                                uiState.isHealthyRefreshing -> onAction(MainAction.RefreshHealthy)
+                                homeServers.any { it.guid == selectedGuid && it.testDelayMillis > 0L } ->
+                                    onAction(MainAction.ToggleService)
+                                else -> onAction(MainAction.RefreshHealthy)
                             }
                         },
                         onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
