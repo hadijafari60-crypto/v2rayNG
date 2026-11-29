@@ -237,7 +237,9 @@ class MainViewModel(
 
     private fun createHealthyManagerPorts() = object : HealthyManager.Ports {
         override suspend fun healthyServerGuids(): List<String> =
-            MmkvManager.decodeServerList(getOrCreateHealthyGroupId())
+            withContext(ioDispatcher) {
+                MmkvManager.decodeServerList(getOrCreateHealthyGroupId())
+            }
 
         override suspend fun allServerGuids(): List<String> =
             withContext(ioDispatcher) {
@@ -280,9 +282,11 @@ class MainViewModel(
         }
 
         override suspend fun saveHealthyServerGuids(guids: List<String>) {
-            val groupId = getOrCreateHealthyGroupId()
-            val valid = guids.distinct().filter { MmkvManager.decodeServerConfig(it) != null }
-            MmkvManager.encodeServerList(valid.toMutableList(), groupId)
+            withContext(ioDispatcher) {
+                val groupId = getOrCreateHealthyGroupId()
+                val valid = guids.distinct().filter { MmkvManager.decodeServerConfig(it) != null }
+                MmkvManager.encodeServerList(valid.toMutableList(), groupId)
+            }
             setupGroupTab(forceRefresh = true).join()
         }
 
@@ -291,15 +295,19 @@ class MainViewModel(
         }
 
         override suspend fun connect(guid: String) {
-            check(MmkvManager.decodeServerConfig(guid) != null) { "Selected server no longer exists: $guid" }
-            MmkvManager.setSelectServer(guid)
+            withContext(ioDispatcher) {
+                check(MmkvManager.decodeServerConfig(guid) != null) { "Selected server no longer exists: $guid" }
+                MmkvManager.setSelectServer(guid)
+            }
             _uiState.update { it.copy(selectedGuid = guid) }
             healthyConnectChannel.trySend(guid)
         }
 
         override suspend fun selectManually(guid: String) {
-            check(MmkvManager.decodeServerConfig(guid) != null) { "Selected server no longer exists: $guid" }
-            MmkvManager.setSelectServer(guid)
+            withContext(ioDispatcher) {
+                check(MmkvManager.decodeServerConfig(guid) != null) { "Selected server no longer exists: $guid" }
+                MmkvManager.setSelectServer(guid)
+            }
             _uiState.update { it.copy(selectedGuid = guid) }
         }
     }
