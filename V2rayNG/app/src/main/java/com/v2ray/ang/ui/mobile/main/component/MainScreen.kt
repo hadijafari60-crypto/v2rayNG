@@ -50,7 +50,7 @@ fun MainScreen(
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val healthyState by mainViewModel.healthyState.collectAsStateWithLifecycle()
     val trafficStats by mainViewModel.trafficStats.collectAsStateWithLifecycle()
-    val selectedServerName = mainViewModel.selectedServerName()
+    val selectedServerName = mainViewModel.selectedServerDetails()
     val groups = uiState.groups
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
