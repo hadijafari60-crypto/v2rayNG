@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout code
@@ -108,6 +108,8 @@ jobs:
         arch: x86_64
         profile: pixel_2
         disable-animations: true
+        disable-linux-hw-accel: false
+        emulator-boot-timeout: 600
         script: |
           adb shell pm grant com.v2ray.ang android.permission.POST_NOTIFICATIONS || true
           cd V2rayNG
