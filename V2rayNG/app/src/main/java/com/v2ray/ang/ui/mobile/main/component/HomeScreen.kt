@@ -53,21 +53,20 @@ fun HomeScreen(
     onSelectServer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val waitingForConnection = isRefreshing && !isRunning && hasInternet
+    val refreshingWithoutConnection = isRefreshing && !isRunning
     val buttonLabel = when {
         !hasInternet && isRunning -> "INTERNET LOST"
         !hasInternet -> "NO INTERNET"
-        waitingForConnection -> "CONNECTING"
+        refreshingWithoutConnection -> "STOP REFRESH"
         isRunning -> "CONNECTED"
         else -> "CONNECT"
     }
     val headline = when {
         !hasInternet && isRunning -> "Internet connection lost"
         !hasInternet -> "No internet connection"
-        waitingForConnection -> "Preparing your connection"
+        refreshingWithoutConnection -> "Refreshing Healthy servers"
         isRunning -> "You’re protected"
         isTesting -> "Checking connection"
-        isRefreshing -> "Refreshing Healthy servers"
         else -> "Ready to connect"
     }
     val buttonColor = when {
@@ -114,7 +113,7 @@ fun HomeScreen(
         )
         Spacer(Modifier.size(6.dp))
         Text(
-            text = "A faster connection, chosen automatically",
+            text = "Choose a tested server, then connect manually",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -128,7 +127,7 @@ fun HomeScreen(
                     .clip(CircleShape)
                     .background(buttonColor)
                     .clickable(
-                        enabled = isRunning || (hasInternet && !isRefreshing),
+                        enabled = isRunning || hasInternet,
                         onClick = onMainButtonClick
                     )
                     .semantics { contentDescription = buttonLabel },
@@ -141,7 +140,14 @@ fun HomeScreen(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
-                    if (isRunning && hasInternet) {
+                    if (refreshingWithoutConnection) {
+                        Spacer(Modifier.size(4.dp))
+                        Text(
+                            text = "Tap to stop",
+                            color = buttonTextColor,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    } else if (isRunning && hasInternet) {
                         Spacer(Modifier.size(4.dp))
                         Text(
                             text = "Tap to disconnect",
@@ -151,7 +157,7 @@ fun HomeScreen(
                     }
                 }
             }
-            if (waitingForConnection) {
+            if (refreshingWithoutConnection) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(232.dp),
                     color = MaterialTheme.colorScheme.primary,
