@@ -87,6 +87,7 @@ class HealthyManager(
     private val testedResults = linkedMapOf<String, Long>()
     private val resultsFlow = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val maintenanceFinished = MutableStateFlow(false)
+    private val healthyTestsFinished = MutableStateFlow(false)
     private val connectionMutex = Mutex()
 
     private var selectionGeneration = 0L
@@ -118,15 +119,9 @@ class HealthyManager(
 
                 if (healthy.isNotEmpty()) {
                     _state.update { it.copy(phase = Phase.TESTING_HEALTHY, totalCount = healthy.size) }
-                    val healthyResults = linkedMapOf<String, Long>()
-                    ports.testServers(healthy) { guid, delay ->
-                        if (delay > 0L) healthyResults[guid] = delay
-                        recordResult(guid, delay)
-                        _state.update { current ->
-                            current.copy(testedCount = (current.testedCount + 1).coerceAtMost(current.totalCount))
-                        }
-                    }
-                    val best = rankCandidates(healthyResults, 1).firstOrNull()
+                    healthyTestsFinished.first { it }
+                    val healthySet = healthy.toHashSet()
+                    val best = rankCandidates(resultsFlow.value.filterKeys(healthySet::contains), 1).firstOrNull()
                     if (best != null) connectAutomatically(generation, best)
                     else awaitEarlyMaintenanceResult(generation)
                 } else {
@@ -174,7 +169,9 @@ class HealthyManager(
 
     /** Requests pool maintenance without changing the current connection selection. */
     fun refresh() {
-        ensureMaintenance(emptyList())
+        scope.launch {
+            ensureMaintenance(ports.healthyServerGuids().distinct())
+        }
     }
 
     /** Stops manager-owned work when its lifecycle owner is permanently cleared. */
@@ -192,6 +189,7 @@ class HealthyManager(
         synchronized(this) {
             if (closed || maintenanceJob?.isActive == true) return
             maintenanceFinished.value = false
+            healthyTestsFinished.value = false
             synchronized(resultLock) {
                 testedResults.clear()
                 resultsFlow.value = emptyMap()
@@ -200,31 +198,66 @@ class HealthyManager(
                 try {
                     _state.update {
                         it.copy(
-                            phase = Phase.UPDATING_SUBSCRIPTIONS,
+                            phase = if (existingHealthy.isEmpty()) Phase.UPDATING_SUBSCRIPTIONS else Phase.TESTING_HEALTHY,
                             testedCount = 0,
-                            totalCount = 0,
+                            totalCount = existingHealthy.size,
                             healthyCount = existingHealthy.size,
                             subscriptionUpdateFinished = false,
                             error = null,
                         )
                     }
-                    ports.refreshSubscriptions()
-                    _state.update { it.copy(subscriptionUpdateFinished = true, phase = Phase.TESTING_SERVERS) }
 
-                    val all = ports.allServerGuids().distinct()
-                    val healthySet = existingHealthy.toHashSet()
-                    val testTargets = if (healthySet.isEmpty()) all else all.filterNot(healthySet::contains)
-                    _state.update {
-                        it.copy(totalCount = testTargets.size + existingHealthy.size, testedCount = 0)
-                    }
-
-                    if (testTargets.isNotEmpty()) {
-                        ports.testServers(testTargets) { guid, delay ->
-                            recordResult(guid, delay)
-                            _state.update { current ->
-                                current.copy(testedCount = (current.testedCount + 1).coerceAtMost(current.totalCount))
+                    coroutineScope {
+                        val healthyTestJob = async {
+                            try {
+                                if (existingHealthy.isNotEmpty()) {
+                                    ports.testServers(existingHealthy) { guid, delay ->
+                                        recordResult(guid, delay)
+                                        _state.update { current ->
+                                            current.copy(
+                                                testedCount = (current.testedCount + 1)
+                                                    .coerceAtMost(current.totalCount),
+                                            )
+                                        }
+                                    }
+                                }
+                            } finally {
+                                healthyTestsFinished.value = true
                             }
                         }
+
+                        val subscriptionAndOtherTestsJob = async {
+                            ports.refreshSubscriptions()
+                            _state.update {
+                                it.copy(
+                                    subscriptionUpdateFinished = true,
+                                    phase = Phase.TESTING_SERVERS,
+                                )
+                            }
+
+                            val all = ports.allServerGuids().distinct()
+                            val healthySet = existingHealthy.toHashSet()
+                            val testTargets = if (healthySet.isEmpty()) all
+                            else all.filterNot(healthySet::contains)
+                            _state.update {
+                                it.copy(totalCount = existingHealthy.size + testTargets.size)
+                            }
+
+                            if (testTargets.isNotEmpty()) {
+                                ports.testServers(testTargets) { guid, delay ->
+                                    recordResult(guid, delay)
+                                    _state.update { current ->
+                                        current.copy(
+                                            testedCount = (current.testedCount + 1)
+                                                .coerceAtMost(current.totalCount),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        healthyTestJob.await()
+                        subscriptionAndOtherTestsJob.await()
                     }
 
                     ports.sortByTestResults()
@@ -245,6 +278,7 @@ class HealthyManager(
                         it.copy(phase = Phase.FAILED, error = error.message ?: error.javaClass.simpleName)
                     }
                 } finally {
+                    healthyTestsFinished.value = true
                     maintenanceFinished.value = true
                 }
             }
