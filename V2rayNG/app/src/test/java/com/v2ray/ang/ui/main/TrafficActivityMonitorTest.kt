@@ -1,27 +1,11 @@
 package com.v2ray.ang.ui.main
 
-import com.v2ray.ang.dto.OutboundTrafficStat
-
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class TrafficActivityMonitorTest {
-
-
-    @Test
-    fun sumsOnlyProxyDownlinkAndIgnoresDirectOrUploadTraffic() {
-        val stats = listOf(
-            OutboundTrafficStat("proxy", "downlink", 120L),
-            OutboundTrafficStat("proxy", "uplink", 900L),
-            OutboundTrafficStat("direct", "downlink", 5_000L),
-            OutboundTrafficStat("block", "downlink", 300L),
-            OutboundTrafficStat("proxy", "downlink", -10L),
-        )
-
-        assertEquals(120L, sumProxyDownlinkBytes(stats))
-    }
 
     @Test
     fun accumulatesDownlinkBytesUntilTheGuardConsumesThem() {

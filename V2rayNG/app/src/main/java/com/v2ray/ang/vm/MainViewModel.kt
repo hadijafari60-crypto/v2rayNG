@@ -350,6 +350,7 @@ class MainViewModel(
 
     private fun notifyHealthyNetworkChanged() {
         viewModelScope.launch(Dispatchers.Main.immediate) {
+            _uiState.update { it.copy(hasInternet = hasPhysicalInternet()) }
             healthyGuard.onNetworkChanged()
         }
     }
@@ -363,6 +364,9 @@ class MainViewModel(
         registerServiceReceiver()
         registerNetworkCallback()
         collectServiceEvents()
+        viewModelScope.launch(Dispatchers.Main.immediate) {
+            _uiState.update { it.copy(hasInternet = hasPhysicalInternet()) }
+        }
         setupGroupTab()
     }
 
@@ -1160,6 +1164,7 @@ class MainViewModel(
             it.subscription.remarks == "Healthy"
         } ?: return false
 
+        _uiState.update { it.copy(isHealthyRefreshing = true) }
         healthyRefreshJob = viewModelScope.launch(ioDispatcher) {
             var outcome = RefreshOutcome.FAILED_OR_CANCELLED
             try {
@@ -1185,6 +1190,7 @@ class MainViewModel(
                 LogUtil.e(AppConfig.TAG, "Automatic Healthy refresh failed", error)
             } finally {
                 withContext(Dispatchers.Main.immediate) {
+                    _uiState.update { it.copy(isHealthyRefreshing = false) }
                     healthyGuard.onRefreshFinished(outcome)
                 }
             }

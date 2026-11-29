@@ -12,6 +12,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +32,10 @@ import com.v2ray.ang.ui.mobile.main.MainAction
 
 @Composable
 fun MainTopBar(
+    isHomeScreen: Boolean,
+    onToggleHome: () -> Unit,
+    isRefreshing: Boolean,
+    isRealTestRunning: Boolean,
     isLoading: Boolean,
     showSearch: Boolean,
     searchQuery: String,
@@ -49,7 +55,7 @@ fun MainTopBar(
     val maxMenuHeight = LocalConfiguration.current.screenHeightDp.dp - statusBarHeight - navBarHeight - 20.dp
 
     AppTopBar(
-        title = stringResource(R.string.title_server),
+        title = if (isHomeScreen) "Healthy Manager" else stringResource(R.string.title_server),
         onBackClick = {},
         isLoading = isLoading,
         isSearchActive = showSearch,
@@ -69,12 +75,15 @@ fun MainTopBar(
             }
         },
         actions = {
-            if (!showSearch) {
+            TextButton(onClick = onToggleHome) {
+                Text(if (isHomeScreen) stringResource(R.string.title_server) else "Home")
+            }
+            if (!isHomeScreen && !showSearch) {
                 IconButton(onClick = { onSearchToggle(true) }) {
                     Icon(painterResource(R.drawable.ic_search_24dp), contentDescription = stringResource(R.string.acc_search))
                 }
             }
-            Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
+            if (!isHomeScreen) Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
                 IconButton(onClick = { showImportMenu = true }) {
                     Icon(painterResource(R.drawable.ic_add_24dp), contentDescription = stringResource(R.string.acc_add))
                 }
@@ -108,6 +117,18 @@ fun MainTopBar(
                         .heightIn(max = maxMenuHeight)
                         .verticalScrollbar(moreMenuScrollState)
                 ) {
+                    DropdownMenuItem(
+                        text = { Text(if (isRefreshing) "Healthy refresh running" else "Healthy refresh is automatic") },
+                        onClick = { showMenu = false },
+                        enabled = false
+                    )
+                    if (isRealTestRunning) {
+                        DropdownMenuItem(
+                            text = { Text("A connection test is running") },
+                            onClick = { showMenu = false },
+                            enabled = false
+                        )
+                    }
                     MoreMenuContent { action ->
                         showMenu = false
                         onMoreMenuAction(action)
