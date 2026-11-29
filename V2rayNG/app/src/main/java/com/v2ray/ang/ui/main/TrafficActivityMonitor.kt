@@ -58,14 +58,18 @@ internal class TrafficActivityMonitor(
  */
 private fun proxyTrafficStats(stats: Iterable<OutboundTrafficStat>): Sequence<OutboundTrafficStat> {
     val snapshot = stats.toList()
-    val taggedProxy = snapshot.filter {
-        it.tag == "proxy" ||
-            it.tag.startsWith("proxy-") ||
-            it.tag == "balancer" ||
-            it.tag.startsWith("balancer-")
+    val proxyMembers = snapshot.filter {
+        it.tag == "proxy" || it.tag.startsWith("proxy-")
     }
-    val selected = if (taggedProxy.isNotEmpty()) taggedProxy else snapshot.filter {
-        it.tag != "direct" && it.tag != "block" && it.tag != "dns-out"
+    val balancers = snapshot.filter {
+        it.tag == "balancer" || it.tag.startsWith("balancer-")
+    }
+    val selected = when {
+        proxyMembers.isNotEmpty() -> proxyMembers
+        balancers.isNotEmpty() -> balancers
+        else -> snapshot.filter {
+            it.tag != "direct" && it.tag != "block" && it.tag != "dns-out"
+        }
     }
     return selected.asSequence()
 }
