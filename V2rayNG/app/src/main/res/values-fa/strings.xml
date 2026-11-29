@@ -607,4 +607,11 @@
     <string name="healthy_dashboard_upload">↑ آپلود</string>
     <string name="healthy_dashboard_downloaded">حجم دانلود</string>
     <string name="healthy_dashboard_uploaded">حجم آپلود</string>
+
+    <string name="healthy_dashboard_ready">آماده — برای شروع اتصال را بزنید</string>
+    <string name="healthy_dashboard_test_not_started">تست سرعت هنوز شروع نشده است</string>
+    <string name="healthy_dashboard_update_failed">به‌روزرسانی کامل نشد</string>
+    <string name="healthy_dashboard_no_internet">اتصال اینترنت معتبر وجود ندارد؛ تست سرورها انجام نشد.</string>
+    <string name="healthy_dashboard_no_healthy_servers">هیچ سروری در تست سرعت موفق نشد.</string>
+    <string name="healthy_dashboard_reconnect">اتصال مجدد با مجموعه سالم</string>
 </resources>

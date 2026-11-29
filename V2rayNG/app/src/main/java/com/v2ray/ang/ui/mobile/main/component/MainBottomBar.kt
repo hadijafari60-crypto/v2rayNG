@@ -154,13 +154,11 @@ fun MainBottomBar(
                 }
                 FloatingActionButton(
                     onClick = {
-                        if (!isRunning) {
-                            scope.launch {
-                                rotationAnim.animateTo(
-                                    targetValue = 720f,
-                                    animationSpec = tween(durationMillis = 3000)
-                                )
-                            }
+                        scope.launch {
+                            rotationAnim.animateTo(
+                                targetValue = rotationAnim.value + 720f,
+                                animationSpec = tween(durationMillis = 900)
+                            )
                         }
                         onAction(MainAction.ToggleService)
                     },
@@ -174,10 +172,10 @@ fun MainBottomBar(
                     else colorFabInactiveLight
                 ) {
                     Icon(
-                        painter = if (isRunning) painterResource(R.drawable.ic_stop_24dp)
+                        painter = if (isRunning) painterResource(R.drawable.ic_refresh_24dp)
                         else painterResource(R.drawable.ic_play_24dp),
                         contentDescription = stringResource(
-                            if (isRunning) R.string.acc_stop else R.string.acc_start
+                            if (isRunning) R.string.healthy_dashboard_reconnect else R.string.acc_start
                         ),
                         tint = Color.White,
                         modifier = Modifier

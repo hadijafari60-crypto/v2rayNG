@@ -608,4 +608,11 @@
     <string name="healthy_dashboard_upload">↑ Upload</string>
     <string name="healthy_dashboard_downloaded">Downloaded</string>
     <string name="healthy_dashboard_uploaded">Uploaded</string>
+
+    <string name="healthy_dashboard_ready">Ready — press Connect to begin</string>
+    <string name="healthy_dashboard_test_not_started">Speed test not started</string>
+    <string name="healthy_dashboard_update_failed">Update could not complete</string>
+    <string name="healthy_dashboard_no_internet">No validated internet connection. Server tests were skipped.</string>
+    <string name="healthy_dashboard_no_healthy_servers">No server passed the speed test.</string>
+    <string name="healthy_dashboard_reconnect">Reconnect with Healthy</string>
 </resources>

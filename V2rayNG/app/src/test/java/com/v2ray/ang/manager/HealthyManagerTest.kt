@@ -99,21 +99,47 @@ class HealthyManagerTest {
         scope.cancel()
     }
 
+    @Test
+    fun noValidatedInternetSkipsServerTestsAndDoesNotReplacePool() = runBlocking {
+        var testCount = 0
+        var saveCount = 0
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val ports = FakePorts(
+            internetAvailable = false,
+            testAction = { _, _ -> testCount++ },
+            saveAction = { saveCount++ },
+        )
+        val manager = HealthyManager(scope, ports)
+
+        manager.connect()
+        withTimeout(1_000) { manager.state.first { it.phase == HealthyManager.Phase.FAILED } }
+
+        assertEquals(HealthyManager.ERROR_NO_INTERNET, manager.state.value.error)
+        assertEquals(0, testCount)
+        assertEquals(0, saveCount)
+
+        manager.close()
+        scope.cancel()
+    }
+
     private class FakePorts(
         private val healthy: List<String> = emptyList(),
         private val refresh: suspend () -> Unit = {},
         private val testAction: suspend (List<String>, (String, Long) -> Unit) -> Unit = { _, _ -> },
         private val connectAction: suspend (String) -> Unit = {},
+        private val internetAvailable: Boolean = true,
+        private val saveAction: suspend (List<String>) -> Unit = {},
     ) : HealthyManager.Ports {
         override suspend fun healthyServerGuids() = healthy
         override suspend fun allServerGuids() = emptyList<String>()
+        override suspend fun hasInternetConnectivity() = internetAvailable
         override suspend fun refreshSubscriptions() = refresh()
         override suspend fun testServers(
             guids: List<String>,
             onResult: (guid: String, delayMillis: Long) -> Unit,
         ) = testAction.invoke(guids, onResult)
         override suspend fun sortByTestResults() = Unit
-        override suspend fun saveHealthyServerGuids(guids: List<String>) = Unit
+        override suspend fun saveHealthyServerGuids(guids: List<String>) = saveAction(guids)
         override suspend fun disconnect() = Unit
         override suspend fun connect(guid: String) = connectAction.invoke(guid)
         override suspend fun selectManually(guid: String) = Unit

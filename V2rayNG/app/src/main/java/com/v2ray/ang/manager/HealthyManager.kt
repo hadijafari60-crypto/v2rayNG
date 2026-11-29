@@ -34,6 +34,7 @@ class HealthyManager(
     interface Ports {
         suspend fun healthyServerGuids(): List<String>
         suspend fun allServerGuids(): List<String>
+        suspend fun hasInternetConnectivity(): Boolean = true
         suspend fun refreshSubscriptions()
         suspend fun testServers(
             guids: List<String>,
@@ -207,6 +208,11 @@ class HealthyManager(
                         )
                     }
 
+                    if (!ports.hasInternetConnectivity()) {
+                        _state.update { it.copy(phase = Phase.FAILED, error = ERROR_NO_INTERNET) }
+                        return@launch
+                    }
+
                     coroutineScope {
                         val healthyTestJob = async {
                             try {
@@ -260,9 +266,18 @@ class HealthyManager(
                         subscriptionAndOtherTestsJob.await()
                     }
 
-                    ports.sortByTestResults()
+                    if (!ports.hasInternetConnectivity()) {
+                        _state.update { it.copy(phase = Phase.FAILED, error = ERROR_NO_INTERNET) }
+                        return@launch
+                    }
+
                     val merged = synchronized(resultLock) { testedResults.toMap() }
                     val top = rankCandidates(merged, config.targetPoolSize)
+                    if (top.isEmpty()) {
+                        _state.update { it.copy(phase = Phase.FAILED, healthyCount = 0, error = ERROR_NO_HEALTHY_SERVERS) }
+                        return@launch
+                    }
+                    ports.sortByTestResults()
                     ports.saveHealthyServerGuids(top)
                     _state.update {
                         it.copy(
@@ -332,6 +347,9 @@ class HealthyManager(
         synchronized(this) { !closed && selectionGeneration == generation }
 
     companion object {
+        const val ERROR_NO_INTERNET = "NO_VALIDATED_INTERNET"
+        const val ERROR_NO_HEALTHY_SERVERS = "NO_HEALTHY_SERVERS"
+
         /** Returns only successful probes, fastest first, with stable GUID tie-breaking. */
         internal fun rankCandidates(
             results: Map<String, Long>,

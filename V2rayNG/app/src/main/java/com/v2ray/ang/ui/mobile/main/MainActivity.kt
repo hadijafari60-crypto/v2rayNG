@@ -163,11 +163,7 @@ open class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun handleFabAction() {
-        if (mainViewModel.uiState.value.isRunning) {
-            LauncherManager.stopService(this)
-        } else {
-            mainViewModel.connectHealthy()
-        }
+        mainViewModel.connectHealthy()
     }
 
     private fun requestServiceStart() {
@@ -266,10 +262,7 @@ open class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun setSelectServer(guid: String) {
-        val selected = mainViewModel.uiState.value.selectedGuid
-        if (guid != selected) {
-            mainViewModel.selectManualServer(guid)
-        }
+        mainViewModel.selectManualServer(guid)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

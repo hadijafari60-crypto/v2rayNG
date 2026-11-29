@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -268,6 +270,18 @@ class MainViewModel(
                     MmkvManager.decodeServerConfig(it) != null
                 }
             }
+
+        override suspend fun hasInternetConnectivity(): Boolean = withContext(ioDispatcher) {
+            val connectivity = app.getSystemService(ConnectivityManager::class.java)
+                ?: return@withContext false
+            connectivity.allNetworks.any { network ->
+                val capabilities = connectivity.getNetworkCapabilities(network)
+                capabilities != null &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                    !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            }
+        }
 
         override suspend fun refreshSubscriptions() {
             withContext(ioDispatcher) { AngConfigManager.updateConfigViaSubAll() }

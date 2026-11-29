@@ -62,12 +62,23 @@ fun HealthyDashboardCard(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    if (state.subscriptionUpdateFinished) stringResource(R.string.healthy_dashboard_subscriptions_updated)
-                    else stringResource(R.string.healthy_dashboard_updating_subscriptions),
+                    when {
+                        state.phase == HealthyManager.Phase.IDLE ->
+                            stringResource(R.string.healthy_dashboard_ready)
+                        state.phase == HealthyManager.Phase.FAILED ->
+                            stringResource(R.string.healthy_dashboard_update_failed)
+                        state.subscriptionUpdateFinished ->
+                            stringResource(R.string.healthy_dashboard_subscriptions_updated)
+                        else -> stringResource(R.string.healthy_dashboard_updating_subscriptions)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    stringResource(R.string.healthy_dashboard_tested, state.testedCount, state.totalCount),
+                    if (state.phase == HealthyManager.Phase.IDLE) {
+                        stringResource(R.string.healthy_dashboard_test_not_started)
+                    } else {
+                        stringResource(R.string.healthy_dashboard_tested, state.testedCount, state.totalCount)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -101,8 +112,13 @@ fun HealthyDashboardCard(
                 )
             }
 
-            state.error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            state.error?.let { error ->
+                val message = when (error) {
+                    HealthyManager.ERROR_NO_INTERNET -> stringResource(R.string.healthy_dashboard_no_internet)
+                    HealthyManager.ERROR_NO_HEALTHY_SERVERS -> stringResource(R.string.healthy_dashboard_no_healthy_servers)
+                    else -> error
+                }
+                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
