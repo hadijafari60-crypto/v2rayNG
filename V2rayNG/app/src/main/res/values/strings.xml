@@ -594,4 +594,18 @@
     <string name="action_more">More</string>
     <string name="action_clear">Clear</string>
     <string name="connection_connected_tv">Connected</string>
+
+    <!-- Healthy connection dashboard -->
+    <string name="healthy_dashboard_connection">Connection</string>
+    <string name="healthy_dashboard_connected">Connected</string>
+    <string name="healthy_dashboard_no_server">No server selected</string>
+    <string name="healthy_dashboard_pool">Healthy pool</string>
+    <string name="healthy_dashboard_pool_count">%1$d/50</string>
+    <string name="healthy_dashboard_subscriptions_updated">Subscriptions updated</string>
+    <string name="healthy_dashboard_updating_subscriptions">Updating subscriptions…</string>
+    <string name="healthy_dashboard_tested">Tested %1$d/%2$d</string>
+    <string name="healthy_dashboard_download">↓ Download</string>
+    <string name="healthy_dashboard_upload">↑ Upload</string>
+    <string name="healthy_dashboard_downloaded">Downloaded</string>
+    <string name="healthy_dashboard_uploaded">Uploaded</string>
 </resources>
