@@ -1181,6 +1181,11 @@ class MainViewModel(
 
     // ---------- Running state ----------
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
+        if (!running) {
+            _trafficStats.update {
+                it.copy(uploadBytesPerSecond = 0L, downloadBytesPerSecond = 0L)
+            }
+        }
         if (!running || clearTestingText) testRequests.invalidateCurrent()
         _uiState.update { state ->
             state.copy(
