@@ -41,6 +41,7 @@ object NotificationManager {
     private var totalDownloadedBytes = 0L
     private var mBuilder: NotificationCompat.Builder? = null
     private var speedNotificationJob: Job? = null
+    @Volatile private var speedNotificationVisible = true
     private var mNotificationManager: NotificationManager? = null
 
     /**
@@ -48,7 +49,9 @@ object NotificationManager {
      * @param currentConfig The current profile configuration.
      */
     fun startSpeedNotification() {
-        if (speedNotificationJob != null || CoreServiceManager.isRunning() == false) return
+        if (CoreServiceManager.isRunning() == false) return
+        speedNotificationVisible = true
+        if (speedNotificationJob != null) return
 
         var lastZeroSpeed = false
 
@@ -148,11 +151,9 @@ object NotificationManager {
      * Stops the speed notification.
      */
     fun stopSpeedNotification() {
-        speedNotificationJob?.let {
-            it.cancel()
-            speedNotificationJob = null
-            updateNotification("", 0, 0)
-        }
+        // Keep sampling traffic while the screen is off; only hide the notification's speed text.
+        speedNotificationVisible = false
+        updateNotification("", 0, 0)
     }
 
     /**
@@ -292,6 +293,7 @@ object NotificationManager {
         }
 
         if ((!zeroSpeed || !lastZeroSpeed) &&
+            speedNotificationVisible &&
             MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true
         ) {
             val text = StringBuilder()
