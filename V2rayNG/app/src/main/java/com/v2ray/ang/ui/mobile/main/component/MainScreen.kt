@@ -48,6 +48,9 @@ fun MainScreen(
     onNavigate: (MainDestination) -> Unit,
 ) {
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+    val healthyState by mainViewModel.healthyState.collectAsStateWithLifecycle()
+    val trafficStats by mainViewModel.trafficStats.collectAsStateWithLifecycle()
+    val selectedServerName = mainViewModel.selectedServerName()
     val groups = uiState.groups
     val isLoading by mainViewModel.isLoading.collectAsStateWithLifecycle()
     val isRunning = uiState.isRunning
@@ -207,6 +210,13 @@ fun MainScreen(
                             end = innerPadding.calculateEndPadding(layoutDirection)
                         )
                 ) {
+                    HealthyDashboardCard(
+                        state = healthyState,
+                        traffic = trafficStats,
+                        connectionStatus = displayText,
+                        selectedServerName = selectedServerName,
+                        isRunning = isRunning,
+                    )
                     if (groups.size > 1) {
                         GroupTabBar(
                             groups = groups,
