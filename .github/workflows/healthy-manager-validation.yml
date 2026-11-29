@@ -1,0 +1,82 @@
+name: Healthy Manager Validation
+
+on:
+  push:
+    branches:
+      - work/healthy-manager-upstream-port-2026-11-29
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: healthy-manager-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Unit tests and ARM64 debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./V2rayNG
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: 'recursive'
+          fetch-depth: '0'
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Fetch AndroidLibXrayLite tag
+        run: |
+          pushd ${{ github.workspace }}/AndroidLibXrayLite
+          CURRENT_TAG=$(git describe --tags --abbrev=0)
+          echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
+          popd
+
+      - name: Download libv2ray
+        uses: robinraju/release-downloader@v1.13
+        with:
+          repository: '2dust/AndroidLibXrayLite'
+          tag: ${{ env.CURRENT_TAG }}
+          fileName: 'libv2ray.aar'
+          out-file-path: V2rayNG/app/libs/
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          build-root-directory: ./V2rayNG
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew test --stacktrace
+
+      - name: Build ARM64 Play Store debug APK
+        run: ./gradlew assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a --stacktrace
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: healthy-manager-test-reports
+          path: V2rayNG/app/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload ARM64 APK
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: v2rayNG-arm64-debug
+          path: V2rayNG/app/build/outputs/apk/playstore/debug/*arm64-v8a.apk
+          if-no-files-found: error
+          retention-days: 14
