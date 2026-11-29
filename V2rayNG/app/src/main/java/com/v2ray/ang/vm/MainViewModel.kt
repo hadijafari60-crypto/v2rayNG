@@ -44,6 +44,7 @@ import com.v2ray.ang.ui.mobile.main.MainAction
 import com.v2ray.ang.ui.mobile.main.MainServiceEvent
 import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.ui.mobile.main.MainTestRequests
+import com.v2ray.ang.ui.mobile.main.TrafficStatsUiState
 import com.v2ray.ang.ui.mobile.main.MainUiState
 import com.v2ray.ang.ui.main.GuardPorts
 import com.v2ray.ang.ui.main.GuardSelection
@@ -296,24 +297,40 @@ class MainViewModel(
     private fun startTrafficMonitor() {
         if (trafficMonitorJob?.isActive == true) return
         trafficActivityMonitor.reset()
+        _uiState.update { it.copy(trafficStats = TrafficStatsUiState()) }
         trafficMonitorJob = viewModelScope.launch(ioDispatcher) {
+            var lastSampleAtMs: Long? = null
+            var uploadedTotal = 0L
+            var downloadedTotal = 0L
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (!uiState.value.isRunning) break
 
-                val downBytes = runCatching {
-                    if (!CoreServiceManager.isRunning()) {
-                        null
-                    } else {
-                        sumProxyDownlinkBytes(CoreServiceManager.queryAllOutboundTrafficStats())
-                    }
+                val stats = runCatching {
+                    if (!CoreServiceManager.isRunning()) null
+                    else CoreServiceManager.queryAllOutboundTrafficStats()
                 }.getOrNull()
 
-                if (downBytes != null) {
-                    val stalled = trafficActivityMonitor.onTrafficSample(
-                        downBytes,
-                        SystemClock.elapsedRealtime()
+                if (stats != null) {
+                    val downBytes = sumProxyDownlinkBytes(stats)
+                    val upBytes = sumProxyUplinkBytes(stats)
+                    val now = SystemClock.elapsedRealtime()
+                    val elapsed = lastSampleAtMs?.let { (now - it).coerceAtLeast(1L) }
+                        ?: TRAFFIC_STATS_POLL_INTERVAL_MS
+                    downloadedTotal = (downloadedTotal + downBytes).coerceAtLeast(downloadedTotal)
+                    uploadedTotal = (uploadedTotal + upBytes).coerceAtLeast(uploadedTotal)
+                    val trafficState = TrafficStatsUiState(
+                        uploadBytesPerSecond = (upBytes.toDouble() * 1_000.0 / elapsed).toLong(),
+                        downloadBytesPerSecond = (downBytes.toDouble() * 1_000.0 / elapsed).toLong(),
+                        uploadedBytes = uploadedTotal,
+                        downloadedBytes = downloadedTotal,
                     )
+                    lastSampleAtMs = now
+                    withContext(Dispatchers.Main.immediate) {
+                        _uiState.update { it.copy(trafficStats = trafficState) }
+                    }
+
+                    val stalled = trafficActivityMonitor.onTrafficSample(downBytes, now)
                     if (stalled) {
                         withContext(Dispatchers.Main.immediate) {
                             if (uiState.value.isRunning) healthyGuard.onStall()
@@ -329,6 +346,7 @@ class MainViewModel(
         trafficMonitorJob?.cancel()
         trafficMonitorJob = null
         trafficActivityMonitor.reset()
+        _uiState.update { it.copy(trafficStats = TrafficStatsUiState()) }
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {

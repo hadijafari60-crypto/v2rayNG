@@ -57,3 +57,8 @@ internal fun sumProxyDownlinkBytes(stats: Iterable<OutboundTrafficStat>): Long =
     stats.asSequence()
         .filter { it.tag == "proxy" && it.direction.equals("downlink", ignoreCase = true) }
         .sumOf { it.value.coerceAtLeast(0L) }
+
+internal fun sumProxyUplinkBytes(stats: Iterable<OutboundTrafficStat>): Long =
+    stats.asSequence()
+        .filter { it.tag == "proxy" && it.direction.equals("uplink", ignoreCase = true) }
+        .sumOf { it.value.coerceAtLeast(0L) }

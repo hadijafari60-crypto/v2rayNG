@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.dto.entities.ServersCache
+import com.v2ray.ang.ui.mobile.main.TrafficStatsUiState
 
 @Composable
 fun HomeScreen(
@@ -45,6 +46,7 @@ fun HomeScreen(
     isTesting: Boolean,
     isRefreshing: Boolean,
     hasInternet: Boolean,
+    trafficStats: TrafficStatsUiState,
     servers: List<ServersCache>,
     selectedGuid: String?,
     onMainButtonClick: () -> Unit,
@@ -204,6 +206,36 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     HomeMetric(
+                        title = "↑ UPLOAD SPEED",
+                        value = formatSpeed(trafficStats.uploadBytesPerSecond),
+                        modifier = Modifier.weight(1f),
+                    )
+                    HomeMetric(
+                        title = "↓ DOWNLOAD SPEED",
+                        value = formatSpeed(trafficStats.downloadBytesPerSecond),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    HomeMetric(
+                        title = "↑ UPLOADED",
+                        value = formatTrafficBytes(trafficStats.uploadedBytes),
+                        modifier = Modifier.weight(1f),
+                    )
+                    HomeMetric(
+                        title = "↓ DOWNLOADED",
+                        value = formatTrafficBytes(trafficStats.downloadedBytes),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    HomeMetric(
                         title = "AVAILABLE SERVERS",
                         value = servers.size.toString(),
                         modifier = Modifier.weight(1f),
@@ -304,4 +336,20 @@ private fun HomeMetric(
             fontWeight = FontWeight.SemiBold,
         )
     }
+}
+
+
+private fun formatSpeed(bytesPerSecond: Long): String =
+    "${formatTrafficBytes(bytesPerSecond)}/s"
+
+private fun formatTrafficBytes(bytes: Long): String {
+    if (bytes < 1_024L) return "$bytes B"
+    val units = arrayOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unit = -1
+    do {
+        value /= 1_024.0
+        unit++
+    } while (value >= 1_024.0 && unit < units.lastIndex)
+    return String.format(java.util.Locale.ROOT, "%.1f %s", value, units[unit])
 }

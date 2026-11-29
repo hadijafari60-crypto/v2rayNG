@@ -214,6 +214,7 @@ fun MainScreen(
                         isTesting = uiState.isTesting,
                         isRefreshing = uiState.isHealthyRefreshing,
                         hasInternet = uiState.hasInternet,
+                        trafficStats = uiState.trafficStats,
                         servers = homeServers,
                         selectedGuid = selectedGuid,
                         onMainButtonClick = { onAction(MainAction.ToggleService) },

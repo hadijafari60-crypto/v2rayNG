@@ -17,6 +17,13 @@ sealed interface MainStatus {
     data class ConnectionTest(val result: ConnectionTestResult) : MainStatus
 }
 
+data class TrafficStatsUiState(
+    val uploadBytesPerSecond: Long = 0L,
+    val downloadBytesPerSecond: Long = 0L,
+    val uploadedBytes: Long = 0L,
+    val downloadedBytes: Long = 0L,
+)
+
 /**
  * Main UI state
  */
@@ -28,6 +35,7 @@ data class MainUiState(
     val isTesting: Boolean = false,
     val hasInternet: Boolean = false,
     val isHealthyRefreshing: Boolean = false,
+    val trafficStats: TrafficStatsUiState = TrafficStatsUiState(),
     val status: MainStatus = MainStatus.Disconnected,
     val searchQuery: String = "",
     val locateTarget: LocateTarget? = null,

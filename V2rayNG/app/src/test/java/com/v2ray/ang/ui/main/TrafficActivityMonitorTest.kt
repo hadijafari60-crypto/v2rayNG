@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import com.v2ray.ang.dto.OutboundTrafficStat
 
 class TrafficActivityMonitorTest {
 
@@ -51,3 +52,16 @@ class TrafficActivityMonitorTest {
         assertFalse(monitor.onTrafficSample(0L, 100_000L))
     }
 }
+
+
+    @Test
+    fun sumsOnlyProxyUplinkTraffic() {
+        val stats = listOf(
+            OutboundTrafficStat("proxy", "uplink", 120L),
+            OutboundTrafficStat("direct", "uplink", 900L),
+            OutboundTrafficStat("proxy", "downlink", 80L),
+            OutboundTrafficStat("proxy", "uplink", -10L),
+        )
+
+        assertEquals(120L, sumProxyUplinkBytes(stats))
+    }
