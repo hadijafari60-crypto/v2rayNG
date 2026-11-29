@@ -1195,7 +1195,9 @@ class MainViewModel(
             healthyRefreshJob?.cancel()
             return
         }
-        if (uiState.value.isRealTestRunning) cancelAllPing()
+        val manualCurrentRequest = testRequests.currentRequestId?.let { it !in guardProbeRequestIds } == true
+        val manualBulkRequest = testRequests.bulk != null && healthyPoolTestJob?.isActive != true
+        if (manualCurrentRequest || manualBulkRequest) cancelAllPing()
         startHealthyRefresh()
     }
 
