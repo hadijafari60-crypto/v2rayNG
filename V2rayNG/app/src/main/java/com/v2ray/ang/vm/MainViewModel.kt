@@ -46,6 +46,8 @@ import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.ui.mobile.main.MainTestRequests
 import com.v2ray.ang.ui.mobile.main.TrafficStatsUiState
 import com.v2ray.ang.ui.mobile.main.MainUiState
+import com.v2ray.ang.ui.mobile.main.isHealthyFirstConnectCandidate
+import com.v2ray.ang.ui.mobile.main.shouldConnectToFastestHealthyServer
 import com.v2ray.ang.ui.main.GuardPorts
 import com.v2ray.ang.ui.main.GuardSelection
 import com.v2ray.ang.ui.main.GuardSwitch
@@ -60,6 +62,7 @@ import com.v2ray.ang.ui.mobile.main.component.buildServerRowUiModel
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -240,6 +243,9 @@ class MainViewModel(
     private var healthyPoolTestJob: Job? = null
     private var healthyPoolTestCompletion: CompletableDeferred<Boolean>? = null
     private var healthyPoolTestRequestId: String? = null
+    private var healthyConnectOnFirstGood = false
+    private var healthyConnectionChosenDuringRefresh = false
+    private var healthyRefreshUserSelection: String? = null
     @Volatile
     private var manuallySelectedGuid: String? = null
     private var selectingFromGuard = false
@@ -291,7 +297,6 @@ class MainViewModel(
             _connectRequests.tryEmit(Unit)
         }
 
-        override fun startAutoRefresh(): Boolean = startHealthyRefresh()
         override fun startPoolTest(): Boolean = startHealthyPoolTest()
     })
 
@@ -481,6 +486,14 @@ class MainViewModel(
 
     private fun queueTestResult(result: RealPingResult, request: MainTestRequests.Bulk) {
         pendingTestResults[result.guid] = result.delayMillis
+        if (healthyConnectOnFirstGood &&
+            healthyRefreshJob?.isActive == true &&
+            isHealthyFirstConnectCandidate(result.delayMillis)
+        ) {
+            healthyConnectOnFirstGood = false
+            healthyConnectionChosenDuringRefresh = true
+            if (healthyRefreshUserSelection == null) connectToHealthyServer(result.guid)
+        }
         if (testResultFlushJob?.isActive == true) return
 
         testResultFlushJob = viewModelScope.launch {
@@ -580,6 +593,7 @@ class MainViewModel(
             MainAction.SortByTestResults -> sortByTestResultsAsync()
             MainAction.UpdateSubscriptions -> updateSubscriptions()
             is MainAction.UpdateGroupSubscription -> updateSubscriptions(action.groupId)
+            MainAction.RefreshHealthy -> toggleHealthyRefresh()
             MainAction.ExportAll -> exportAllAsync()
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
@@ -1056,6 +1070,7 @@ class MainViewModel(
     fun updateSelectedGuid(guid: String) {
         if (!selectingFromGuard && guid != uiState.value.selectedGuid) {
             manuallySelectedGuid = guid
+            if (healthyRefreshJob?.isActive == true) healthyRefreshUserSelection = guid
         }
         setSelectServer(guid)
         _uiState.update { it.copy(selectedGuid = guid) }
@@ -1174,42 +1189,169 @@ class MainViewModel(
         return true
     }
 
+    private fun toggleHealthyRefresh() {
+        if (healthyRefreshJob?.isActive == true) {
+            LogUtil.w(AppConfig.TAG, "Healthy: manual refresh cancellation requested")
+            healthyRefreshJob?.cancel()
+            return
+        }
+        if (uiState.value.isRealTestRunning) cancelAllPing()
+        startHealthyRefresh()
+    }
+
     private fun startHealthyRefresh(): Boolean {
         if (healthyRefreshJob?.isActive == true ||
             healthyPoolTestJob?.isActive == true ||
             testRequests.bulk != null ||
             !releaseGuardProbeBeforeRefresh()
-        ) return false
+        ) {
+            if (testRequests.isTesting || healthyPoolTestJob?.isActive == true) {
+                toast(R.string.toast_test_in_progress)
+            }
+            return false
+        }
 
-        val healthy = getSubscriptions().firstOrNull {
-            it.subscription.remarks == "Healthy"
-        } ?: return false
-
+        healthyConnectOnFirstGood = true
+        healthyConnectionChosenDuringRefresh = false
+        healthyRefreshUserSelection = null
         _uiState.update { it.copy(isHealthyRefreshing = true) }
         healthyRefreshJob = viewModelScope.launch(ioDispatcher) {
             var outcome = RefreshOutcome.FAILED_OR_CANCELLED
             try {
-                if (!hasPhysicalInternet()) return@launch
-                val result = AngConfigManager.updateConfigViaSub(healthy)
-                if (result.successCount == 0 || result.configCount == 0) return@launch
+                if (!hasPhysicalInternet()) {
+                    LogUtil.w(AppConfig.TAG, "Healthy: manual refresh skipped because internet is unavailable")
+                    return@launch
+                }
 
+                var subscriptions = getSubscriptions()
+                if (subscriptions.none { it.subscription.remarks == "Healthy" }) {
+                    MmkvManager.encodeSubscription(
+                        Utils.getUuid(),
+                        SubscriptionItem(remarks = "Healthy", enabled = false, autoUpdate = false)
+                    )
+                    subscriptions = getSubscriptions()
+                }
+                val healthy = subscriptions.first { it.subscription.remarks == "Healthy" }
+
+                LogUtil.w(AppConfig.TAG, "Healthy: manual refresh started; testing the existing pool first")
+                if (!runHealthyPoolTest(healthy.guid)) return@launch
+
+                LogUtil.w(AppConfig.TAG, "Healthy: updating subscription sources")
+                AngConfigManager.updateConfigViaSubAll()
                 setupGroupTab(forceRefresh = true).join()
-                if (getServerGuidList(healthy.guid).isEmpty()) {
+
+                val sourceGroups = getSubscriptions().filter {
+                    it.guid.isNotEmpty() &&
+                        it.guid != healthy.guid &&
+                        it.guid != AppConfig.DEFAULT_SUBSCRIPTION_ID
+                }
+                for (source in sourceGroups) {
+                    currentCoroutineContext().ensureActive()
+                    LogUtil.w(AppConfig.TAG, "Healthy: testing subscription group ${source.guid}")
+                    if (!runHealthyPoolTest(source.guid)) return@launch
+                }
+
+                val sourceResults = sourceGroups
+                    .flatMap { getServerGuidList(it.guid) }
+                    .mapNotNull { guid ->
+                        val profile = decodeServerConfig(guid) ?: return@mapNotNull null
+                        val delayMillis = decodeAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                        profile to delayMillis
+                    }
+                val healthyGuids = getServerGuidList(healthy.guid)
+                val anyWorking = sourceResults.any { it.second > 0L } ||
+                    healthyGuids.any { (decodeAffiliationInfo(it)?.testDelayMillis ?: 0L) > 0L }
+
+                if (!anyWorking) {
+                    outcome = RefreshOutcome.NO_BACKUP
+                    LogUtil.w(AppConfig.TAG, "Healthy: no working server found; existing pool was left unchanged")
+                    return@launch
+                }
+
+                val connectedGuid = getSelectServer()
+                var removed = 0
+                for (guid in healthyGuids) {
+                    val delayMillis = decodeAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                    if (delayMillis < 0L && guid != connectedGuid) {
+                        removeServer(guid)
+                        removed++
+                    }
+                }
+
+                val keptGuids = getServerGuidList(healthy.guid)
+                val existing = HashSet<ProfileItem>()
+                keptGuids.forEach { guid ->
+                    decodeServerConfig(guid)?.let { existing.add(it.duplicateIdentity()) }
+                }
+
+                var added = 0
+                for ((profile, delayMillis) in sourceResults
+                    .filter { it.second > 0L }
+                    .sortedBy { it.second }
+                ) {
+                    if (keptGuids.size + added >= MAX_HEALTHY_SERVERS) break
+                    if (profile.configType.isComplexType()) continue
+                    if (!existing.add(profile.duplicateIdentity())) continue
+                    val newGuid = MmkvManager.encodeServerConfig(
+                        "",
+                        profile.copy(
+                            subscriptionId = healthy.guid,
+                            addedTime = System.currentTimeMillis()
+                        )
+                    )
+                    MmkvManager.encodeServerTestDelayMillis(newGuid, delayMillis)
+                    added++
+                }
+                sortByTestResultsForSub(healthy.guid)
+                setupGroupTab(forceRefresh = true).join()
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "Healthy: refresh complete; removed $removed dead, added $added new, total ${getServerGuidList(healthy.guid).size}"
+                )
+
+                val fastest = getServerGuidList(healthy.guid)
+                    .mapNotNull { guid ->
+                        val delayMillis = decodeAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                        if (delayMillis > 0L) guid to delayMillis else null
+                    }
+                    .minByOrNull { it.second }
+
+                if (fastest == null) {
                     outcome = RefreshOutcome.NO_BACKUP
                     return@launch
                 }
-                if (!runHealthyPoolTest(healthy.guid)) return@launch
+                outcome = RefreshOutcome.BACKUP_FOUND
 
-                outcome = if (findHealthyBackup() != null) {
-                    RefreshOutcome.BACKUP_FOUND
-                } else {
-                    RefreshOutcome.NO_BACKUP
+                if (!healthyConnectionChosenDuringRefresh && healthyRefreshUserSelection == null) {
+                    val currentGuid = getSelectServer()
+                    val currentProfile = currentGuid?.let(::decodeServerConfig)
+                    val bestProfile = decodeServerConfig(fastest.first)
+                    val sameServer = currentProfile != null &&
+                        bestProfile != null &&
+                        currentProfile.duplicateIdentity() == bestProfile.duplicateIdentity()
+                    val currentDelay = currentGuid?.let {
+                        decodeAffiliationInfo(it)?.testDelayMillis ?: 0L
+                    } ?: 0L
+                    if (shouldConnectToFastestHealthyServer(
+                            isRunning = uiState.value.isRunning,
+                            currentDelayMillis = currentDelay,
+                            bestDelayMillis = fastest.second,
+                            sameServer = sameServer
+                        )
+                    ) {
+                        withContext(Dispatchers.Main.immediate) {
+                            connectToHealthyServer(fastest.first)
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                LogUtil.e(AppConfig.TAG, "Automatic Healthy refresh failed", error)
+                LogUtil.e(AppConfig.TAG, "Healthy manual refresh failed", error)
             } finally {
+                healthyConnectOnFirstGood = false
+                healthyConnectionChosenDuringRefresh = false
+                healthyRefreshUserSelection = null
                 withContext(Dispatchers.Main.immediate) {
                     _uiState.update { it.copy(isHealthyRefreshing = false) }
                     healthyGuard.onRefreshFinished(outcome)
@@ -1219,21 +1361,43 @@ class MainViewModel(
         return true
     }
 
+    private fun connectToHealthyServer(guid: String) {
+        if (uiState.value.isRunning && getSelectServer() == guid) return
+        selectingFromGuard = true
+        try {
+            updateSelectedGuid(guid)
+        } finally {
+            selectingFromGuard = false
+        }
+        _connectRequests.tryEmit(Unit)
+        LogUtil.w(AppConfig.TAG, "Healthy: connecting to selected fast server $guid")
+    }
+
     private suspend fun runHealthyPoolTest(groupId: String): Boolean {
         val serverGuids = withContext(ioDispatcher) { getServerGuidList(groupId) }
-        if (serverGuids.isEmpty()) return false
+        if (serverGuids.isEmpty()) return true
+        currentCoroutineContext().ensureActive()
 
-        val request = withContext(Dispatchers.Main.immediate) {
+        val requestAndCompletion = withContext(NonCancellable + Dispatchers.Main.immediate) {
             if (testRequests.isTesting) return@withContext null
             val started = testRequests.beginBulk(groupId)
+            val completion = CompletableDeferred<Boolean>()
             healthyPoolTestRequestId = started.id
-            healthyPoolTestCompletion = CompletableDeferred()
+            healthyPoolTestCompletion = completion
             _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
-            started
+            started to completion
         } ?: return false
-        val completion = healthyPoolTestCompletion ?: return false
+        val (request, completion) = requestAndCompletion
+        var previousResults: Map<String, Long> = emptyMap()
+        var completedSuccessfully = false
 
-        return try {
+        try {
+            currentCoroutineContext().ensureActive()
+            previousResults = withContext(ioDispatcher) {
+                serverGuids.associateWith { guid ->
+                    decodeAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                }
+            }
             withContext(ioDispatcher) {
                 clearAllTestDelayResults(serverGuids)
                 val resetGuids = serverGuids.toHashSet()
@@ -1270,9 +1434,12 @@ class MainViewModel(
                 )
             }
 
-            withTimeoutOrNull(HEALTHY_POOL_TEST_TIMEOUT_MS) { completion.await() } == true
+            completedSuccessfully = withTimeoutOrNull(HEALTHY_POOL_TEST_TIMEOUT_MS) {
+                completion.await()
+            } == true
+            return completedSuccessfully
         } finally {
-            withContext(Dispatchers.Main.immediate) {
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
                 if (healthyPoolTestRequestId == request.id) {
                     healthyPoolTestRequestId = null
                     healthyPoolTestCompletion = null
@@ -1284,6 +1451,17 @@ class MainViewModel(
                         )
                         resetTestStatus()
                     }
+                }
+            }
+            if (!completedSuccessfully && previousResults.isNotEmpty()) {
+                withContext(NonCancellable + ioDispatcher) {
+                    previousResults.forEach { (guid, delayMillis) ->
+                        MmkvManager.encodeServerTestDelayMillis(guid, delayMillis)
+                    }
+                    cacheMutex.withLock { groupDataCache.remove(groupId) }
+                }
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    setupGroupTab(forceRefresh = true).join()
                 }
             }
         }
@@ -1648,5 +1826,6 @@ class MainViewModel(
         const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
         const val HEALTHY_POOL_TEST_TIMEOUT_MS = 300_000L
         const val TRAFFIC_STATS_POLL_INTERVAL_MS = 5_000L
+        const val MAX_HEALTHY_SERVERS = 50
     }
 }

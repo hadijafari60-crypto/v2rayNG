@@ -217,7 +217,14 @@ fun MainScreen(
                         trafficStats = uiState.trafficStats,
                         servers = homeServers,
                         selectedGuid = selectedGuid,
-                        onMainButtonClick = { onAction(MainAction.ToggleService) },
+                        onMainButtonClick = {
+                            if (isRunning) {
+                                onAction(MainAction.ToggleService)
+                                if (uiState.isHealthyRefreshing) onAction(MainAction.RefreshHealthy)
+                            } else {
+                                onAction(MainAction.RefreshHealthy)
+                            }
+                        },
                         onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
                         modifier = Modifier.fillMaxSize().padding(innerPadding)
                     )

@@ -47,9 +47,6 @@ interface GuardPorts {
     fun markSuspect(guid: String)
     fun connectTo(guid: String)
 
-    /** Starts a Healthy refresh. Returns false when one is already running. */
-    fun startAutoRefresh(): Boolean
-
     /** Starts a periodic test of the Healthy pool. Returns false when another test owns it. */
     fun startPoolTest(): Boolean = false
 }
@@ -68,9 +65,6 @@ data class GuardConfig(
     val deferMs: Long = 5_000L,               // wait while another test or a refresh is running
     val errorRetryMs: Long = 30_000L,
     val noInternetRecheckMs: Long = 60_000L,
-    val autoRefreshBaseMs: Long = 600_000L,   // first automatic refresh interval: 10 minutes
-    val autoRefreshMaxMs: Long = 3_600_000L,  // never wait longer than 1 hour
-    val refreshWaitMaxMs: Long = 900_000L,    // safety net if a refresh never reports back
     val poolTestIntervalMs: Long = 900_000L,  // test the Healthy pool every 15 minutes
 )
 
@@ -84,7 +78,7 @@ data class GuardConfig(
  * It goes to sleep until the one event that can change the situation:
  *   - no internet: the next network/capability change or a slow local recheck
  *   - cooldown: the end of the cooldown
- *   - no backup: an automatic Healthy refresh, repeated with a growing delay (10 min .. 1 hour)
+ *   - no backup: wait for a user-started Healthy refresh or a network change
  *
  * All methods must be called from one thread (the main thread in the app, the test scheduler in tests).
  */
@@ -114,10 +108,6 @@ class HealthyGuard(
     private var probeWaiter: CompletableDeferred<Long>? = null
     private var nextProbeRequestId = 0L
     private var activeProbeRequestId: Long? = null
-
-    private var lastAutoRefreshAt = -1L
-    private var refreshIntervalMs = cfg.autoRefreshBaseMs
-    private var autoRefreshPending = false
 
     /** Time the last test of the current server ended. The traffic counter ignores bytes around it. */
     var lastProbeAt = 0L
@@ -189,19 +179,9 @@ class HealthyGuard(
         requestCheck(0L, force = false)
     }
 
-    /** Only a completed empty search increases the no-backup backoff. */
+    /** A manual Healthy refresh has finished; re-check the current connection afterwards. */
     fun onRefreshFinished(outcome: RefreshOutcome) {
-        when (outcome) {
-            RefreshOutcome.BACKUP_FOUND -> refreshIntervalMs = cfg.autoRefreshBaseMs
-            RefreshOutcome.NO_BACKUP -> if (autoRefreshPending) {
-                refreshIntervalMs = minOf(refreshIntervalMs * 2, cfg.autoRefreshMaxMs)
-            }
-            RefreshOutcome.FAILED_OR_CANCELLED -> if (autoRefreshPending) {
-                // A failed refresh is inconclusive; retry soon instead of increasing backoff.
-                lastAutoRefreshAt = ports.now - refreshIntervalMs + cfg.errorRetryMs
-            }
-        }
-        autoRefreshPending = false
+        ports.log("Manual Healthy refresh finished: ${outcome.name.lowercase()}")
         requestCheck(2_000L, force = true)
     }
 
@@ -415,27 +395,11 @@ class HealthyGuard(
     }
 
     private fun noBackup() {
-        val now = ports.now
-        val nextAllowed = if (lastAutoRefreshAt < 0L) now else lastAutoRefreshAt + refreshIntervalMs
-        if (now < nextAllowed) {
-            val minutes = (nextAllowed - now) / 60_000L
-            block("nobackup", "No backup server, next automatic refresh in about $minutes min", nextAllowed)
-            return
-        }
-        if (ports.startAutoRefresh()) {
-            lastAutoRefreshAt = now
-            autoRefreshPending = true
-            block("refreshing", "No healthy backup, refreshing Healthy", now + cfg.refreshWaitMaxMs, say = true)
-        } else {
-            // No refresh provider accepted the request. Back off instead of repeatedly
-            // probing the current server every few seconds.
-            lastAutoRefreshAt = now
-            block(
-                "nobackup",
-                "No healthy backup available; retrying later",
-                now + refreshIntervalMs
-            )
-        }
+        block(
+            "nobackup",
+            "No healthy backup server available; run Healthy refresh manually",
+            NEVER
+        )
     }
 
     /** Switching is not possible now: stop testing and sleep until [retryAt] or a forced event. */

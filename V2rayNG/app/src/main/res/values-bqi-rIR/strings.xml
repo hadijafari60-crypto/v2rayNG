@@ -346,6 +346,8 @@
     <string name="logcat_copy">لف گیری</string>
     <string name="logcat_clear">روفتن</string>
     <string name="logcat_share">یک رسۊوی گوزارش</string>
+    <string name="title_healthy_refresh">نو کردن Healthy</string>
+    <string name="title_stop_healthy_refresh">ایسادن نو کردن Healthy</string>
     <string name="title_service_restart">ره وندن دووارته سرویس</string>
     <string name="title_del_all_config">پاک کردن پوی کانفیگا بونکۊ سکویی</string>
     <string name="title_del_duplicate_config">پاک کردن کانفیگا تکراری بونکۊ سکویی</string>

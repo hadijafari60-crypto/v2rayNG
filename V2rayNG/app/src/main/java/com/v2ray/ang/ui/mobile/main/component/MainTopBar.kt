@@ -119,9 +119,18 @@ fun MainTopBar(
                         .verticalScrollbar(moreMenuScrollState)
                 ) {
                     DropdownMenuItem(
-                        text = { Text(if (isRefreshing) "Healthy refresh running" else "Healthy refresh is automatic") },
-                        onClick = { showMenu = false },
-                        enabled = false
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (isRefreshing) R.string.title_stop_healthy_refresh
+                                    else R.string.title_healthy_refresh
+                                )
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            onAction(MainAction.RefreshHealthy)
+                        }
                     )
                     if (isRealTestRunning) {
                         DropdownMenuItem(

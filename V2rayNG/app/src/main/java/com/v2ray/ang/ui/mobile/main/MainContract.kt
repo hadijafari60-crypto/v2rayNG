@@ -61,6 +61,7 @@ sealed interface MainAction {
     data object SortByTestResults : MainAction
     data object UpdateSubscriptions : MainAction
     data class UpdateGroupSubscription(val groupId: String) : MainAction
+    data object RefreshHealthy : MainAction
     data object ExportAll : MainAction
 
     data object ImportQRcode : MainAction
@@ -104,6 +105,19 @@ sealed class MainServiceEvent {
     data class MeasureConfigFinish(val requestId: String) : MainServiceEvent()
     data class MeasureConfigCancelled(val requestId: String) : MainServiceEvent()
 }
+
+internal const val HEALTHY_FIRST_CONNECT_MAX_DELAY_MS = 1_500L
+
+internal fun isHealthyFirstConnectCandidate(delayMillis: Long): Boolean =
+    delayMillis in 1L..HEALTHY_FIRST_CONNECT_MAX_DELAY_MS
+
+internal fun shouldConnectToFastestHealthyServer(
+    isRunning: Boolean,
+    currentDelayMillis: Long,
+    bestDelayMillis: Long,
+    sameServer: Boolean,
+): Boolean = bestDelayMillis > 0L &&
+    (!isRunning || (!sameServer && (currentDelayMillis <= 0L || bestDelayMillis * 2 < currentDelayMillis)))
 
 /** Main-thread request ownership; a late reply must not complete a newer test. */
 internal class MainTestRequests {

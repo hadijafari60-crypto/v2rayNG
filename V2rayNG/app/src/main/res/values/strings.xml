@@ -346,6 +346,8 @@
     <string name="logcat_copy">Copy</string>
     <string name="logcat_clear">Clear</string>
     <string name="logcat_share">Share log</string>
+    <string name="title_healthy_refresh">Refresh Healthy</string>
+    <string name="title_stop_healthy_refresh">Stop Healthy refresh</string>
     <string name="title_service_restart">Restart service</string>
     <string name="title_del_all_config">Delete configs</string>
     <string name="title_del_duplicate_config">Delete duplicate configs</string>

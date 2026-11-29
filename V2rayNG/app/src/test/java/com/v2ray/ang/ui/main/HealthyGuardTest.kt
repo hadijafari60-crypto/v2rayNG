@@ -41,9 +41,7 @@ class HealthyGuardTest {
         var selectionInfo: GuardSelection? = GuardSelection("A", 150L, false)
         var backupProvider: (Int) -> GuardSwitch? = { n -> GuardSwitch("B$n", "B$n", "A", "A") }
         var restartOnConnect = false
-        var refreshAccepts = true
         var allowProbeStart = true
-        var refreshOutcome = RefreshOutcome.NO_BACKUP
 
         var probes = 0
         var poolTests = 0
@@ -52,7 +50,6 @@ class HealthyGuardTest {
         var picks = 0
         val switches = mutableListOf<Pair<Long, String>>()
         val suspects = mutableListOf<String>()
-        val refreshStarts = mutableListOf<Long>()
         val logs = mutableListOf<String>()
         val says = mutableListOf<String>()
 
@@ -114,15 +111,6 @@ class HealthyGuardTest {
             }
         }
 
-        override fun startAutoRefresh(): Boolean {
-            if (!refreshAccepts) return false
-            refreshStarts.add(now)
-            scope.backgroundScope.launch {
-                delay(30_000)
-                guard.onRefreshFinished(refreshOutcome)
-            }
-            return true
-        }
     }
 
     private fun TestScope.newGuard(configure: FakePorts.() -> Unit = {}): Pair<FakePorts, HealthyGuard> {
@@ -275,43 +263,33 @@ class HealthyGuardTest {
     }
 
     @Test
-    fun noBackupStartsAnAutomaticRefreshWithGrowingDelay() = runTest {
+    fun noBackupWaitsForManualRefreshWithoutStartingOneAutomatically() = runTest {
         val (p, g) = newGuard {
             probeAnswer = { -1L }
             backupProvider = { null }
         }
         g.onRunning(true)
-        advance(100 * 60_000L)
-        // refreshes after about 0, 20 and 60 minutes (10 -> 20 -> 40 -> 60 min delays)
-        assertEquals(3, p.refreshStarts.size)
-        assertTrue(p.probes <= 14, "too many tests: ${p.probes}")
+        advance(120 * 60_000L)
+
+        assertEquals(2, p.probes)
         assertTrue(p.switches.isEmpty())
+        assertTrue(p.logs.any { it.contains("manually") })
     }
 
     @Test
-    fun failedAutomaticRefreshRetriesSoonWithoutIncreasingNoBackupBackoff() = runTest {
+    fun manualRefreshCompletionWakesGuardToTryBackupAgain() = runTest {
         val (p, g) = newGuard {
             probeAnswer = { -1L }
             backupProvider = { null }
-            refreshOutcome = RefreshOutcome.FAILED_OR_CANCELLED
         }
         g.onRunning(true)
-        advance(80_000)
-        // A failed refresh is retried after the short error delay, not after a doubled no-backup interval.
-        assertTrue(p.refreshStarts.size >= 2, "refresh starts: ${p.refreshStarts}")
-        assertTrue(p.refreshStarts[1] - p.refreshStarts[0] < 60_000L)
-    }
+        advance(15_000)
+        assertTrue(p.switches.isEmpty())
 
-    @Test
-    fun refreshThatFindsBackupResetsTheDelayAndSwitches() = runTest {
-        val (p, g) = newGuard {
-            probeAnswer = { -1L }
-            refreshOutcome = RefreshOutcome.BACKUP_FOUND
-            backupProvider = { n -> if (n == 0) null else GuardSwitch("B", "B", "A", "A") }
-        }
-        g.onRunning(true)
-        advance(120_000)
-        assertEquals(1, p.refreshStarts.size)
+        p.backupProvider = { GuardSwitch("B", "B", "A", "A") }
+        g.onRefreshFinished(RefreshOutcome.BACKUP_FOUND)
+        advance(15_000)
+
         assertEquals(1, p.switches.size)
         assertEquals("B", p.switches[0].second)
     }
