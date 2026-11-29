@@ -28,6 +28,7 @@ class HealthyGuardTest {
         override var isRunning: Boolean = true
         override var refreshActive: Boolean = false
         override var hasBulkTest: Boolean = false
+        override var manualSelectionVersion: Long = 0L
 
         var internet = true
         var downBytes = 0L
@@ -40,6 +41,7 @@ class HealthyGuardTest {
         var silentProbeFor: (Int) -> Boolean = { silentProbe }
         var selectionInfo: GuardSelection? = GuardSelection("A", 150L, false)
         var backupProvider: (Int) -> GuardSwitch? = { n -> GuardSwitch("B$n", "B$n", "A", "A") }
+        var beforePickBackup: suspend () -> Unit = {}
         var restartOnConnect = false
         var allowProbeStart = true
 
@@ -89,7 +91,11 @@ class HealthyGuardTest {
 
         override suspend fun selection(): GuardSelection? = selectionInfo
 
-        override suspend fun pickBackup(): GuardSwitch? = backupProvider(picks++)
+        override suspend fun pickBackup(): GuardSwitch? {
+            val index = picks++
+            beforePickBackup()
+            return backupProvider(index)
+        }
 
         override fun markSuspect(guid: String) {
             suspects.add(guid)
@@ -124,6 +130,39 @@ class HealthyGuardTest {
     private fun TestScope.advance(ms: Long) {
         advanceTimeBy(ms)
         runCurrent()
+    }
+
+    @Test
+    fun manualSelectionDuringBadSampleConfirmationCancelsFailover() = runTest {
+        val (p, g) = newGuard { probeAnswer = { -1L } }
+        g.onRunning(true)
+        advance(5_200) // first probe has answered; the guard is waiting to confirm the bad sample
+
+        p.manualSelectionVersion++
+        p.selectionInfo = GuardSelection("MANUAL", 150L, true)
+        advance(5_000)
+
+        assertEquals(0, p.picks)
+        assertTrue(p.switches.isEmpty())
+        assertTrue(p.suspects.isEmpty())
+    }
+
+    @Test
+    fun manualSelectionDuringBackupLookupCancelsFailover() = runTest {
+        val (p, g) = newGuard {
+            probeAnswer = { -1L }
+            beforePickBackup = {
+                delay(100)
+                manualSelectionVersion++
+                selectionInfo = GuardSelection("MANUAL", 150L, true)
+            }
+        }
+        g.onRunning(true)
+        advance(20_000)
+
+        assertEquals(1, p.picks)
+        assertTrue(p.switches.isEmpty())
+        assertTrue(p.suspects.isEmpty())
     }
 
     @Test

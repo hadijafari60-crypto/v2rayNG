@@ -87,6 +87,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runInterruptible
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.regex.PatternSyntaxException
 
 internal fun locateProfileGroupId(subscriptionId: String, groups: List<GroupMapItem>): String? {
@@ -244,6 +245,7 @@ class MainViewModel(
     private var healthyPoolTestRequestId: String? = null
     @Volatile
     private var manuallySelectedGuid: String? = null
+    private val manualSelectionEpoch = AtomicLong(0L)
     private var selectingFromGuard = false
     private val trafficActivityMonitor = TrafficActivityMonitor()
     private var trafficMonitorJob: Job? = null
@@ -253,6 +255,7 @@ class MainViewModel(
         override val isRunning: Boolean get() = uiState.value.isRunning
         override val refreshActive: Boolean get() = healthyRefreshJob?.isActive == true
         override val hasBulkTest: Boolean get() = testRequests.isTesting
+        override val manualSelectionVersion: Long get() = manualSelectionEpoch.get()
 
         override suspend fun hasInternet(): Boolean = hasPhysicalInternet()
         override fun recentDownBytes(): Long = trafficActivityMonitor.consumeRecentDownBytes()
@@ -1059,6 +1062,7 @@ class MainViewModel(
 
     fun updateSelectedGuid(guid: String) {
         if (!selectingFromGuard && guid != uiState.value.selectedGuid) {
+            manualSelectionEpoch.incrementAndGet()
             manuallySelectedGuid = guid
         }
         setSelectServer(guid)

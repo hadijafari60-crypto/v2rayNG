@@ -36,6 +36,7 @@ interface GuardPorts {
     val isRunning: Boolean
     val refreshActive: Boolean
     val hasBulkTest: Boolean
+    val manualSelectionVersion: Long
     suspend fun hasInternet(): Boolean
     fun recentDownBytes(): Long
     fun log(message: String)
@@ -262,11 +263,14 @@ class HealthyGuard(
 
     private suspend fun runCheck() {
         if (!ports.isRunning) return
+        val manualSelectionVersion = ports.manualSelectionVersion
         if (ports.refreshActive || ports.hasBulkTest) {
             dueAt = ports.now + cfg.deferMs
             return
         }
-        if (!ports.hasInternet()) {
+        val hasInternet = ports.hasInternet()
+        if (manualSelectionChanged(manualSelectionVersion)) return
+        if (!hasInternet) {
             block("nointernet", "No internet, not switching", ports.now + cfg.noInternetRecheckMs, say = true)
             return
         }
@@ -276,6 +280,7 @@ class HealthyGuard(
             if (connectPending) {
                 connectPending = false
                 val selected = ports.selection()
+                if (manualSelectionChanged(manualSelectionVersion)) return
                 if (selected != null) {
                     if (selected.manual || selected.storedMs < 0L) skipCooldown = true
                     if (selected.storedMs < 0L) {
@@ -287,6 +292,7 @@ class HealthyGuard(
                 }
             }
             val first = probe()
+            if (manualSelectionChanged(manualSelectionVersion)) return
             if (first == SKIPPED_PROBE) {
                 dueAt = ports.now + cfg.deferMs
                 return
@@ -299,11 +305,13 @@ class HealthyGuard(
                 ports.log("Bad sample, confirming in ${cfg.confirmDelayMs / 1000}s")
                 delay(cfg.confirmDelayMs.milliseconds)
                 if (!ports.isRunning) return
+                if (manualSelectionChanged(manualSelectionVersion)) return
                 if (ports.refreshActive || ports.hasBulkTest) {
                     dueAt = ports.now + cfg.deferMs
                     return
                 }
                 val second = probe()
+                if (manualSelectionChanged(manualSelectionVersion)) return
                 if (second == SKIPPED_PROBE) {
                     dueAt = ports.now + cfg.deferMs
                     return
@@ -315,10 +323,16 @@ class HealthyGuard(
                 }
             }
             ports.log("Bad sample confirmed")
-            trySwitch()
+            trySwitch(manualSelectionVersion)
         } finally {
             checking = false
         }
+    }
+
+    private fun manualSelectionChanged(expectedVersion: Long): Boolean {
+        if (ports.manualSelectionVersion == expectedVersion) return false
+        ports.log("Manual server selection changed; abandoning automatic failover")
+        return true
     }
 
     private fun isGood(delayMillis: Long): Boolean = delayMillis in 1L..cfg.maxDelayMs
@@ -361,12 +375,15 @@ class HealthyGuard(
 
     // ------------------------------------------------------------------ switching
 
-    private suspend fun trySwitch() {
+    private suspend fun trySwitch(manualSelectionVersion: Long) {
+        if (manualSelectionChanged(manualSelectionVersion)) return
         if (ports.hasBulkTest) {
             block("bulk", "Switch postponed: another test is running", ports.now + cfg.deferMs)
             return
         }
-        if (!ports.hasInternet()) {
+        val hasInternet = ports.hasInternet()
+        if (manualSelectionChanged(manualSelectionVersion)) return
+        if (!hasInternet) {
             block("nointernet", "No internet, not switching", ports.now + cfg.noInternetRecheckMs, say = true)
             return
         }
@@ -376,6 +393,7 @@ class HealthyGuard(
             return
         }
         val pick = ports.pickBackup()
+        if (manualSelectionChanged(manualSelectionVersion)) return
         if (pick == null) {
             noBackup()
             return
