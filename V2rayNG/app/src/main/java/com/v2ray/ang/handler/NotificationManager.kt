@@ -67,13 +67,15 @@ object NotificationManager {
      * Shows the notification.
      * @param currentConfig The current profile configuration.
      */
-    fun showNotification(currentConfig: ProfileItem?) {
+    fun showNotification(currentConfig: ProfileItem?, resetTrafficCounters: Boolean = true) {
         val service = getService() ?: return
 
         // Reset last query time to avoid querying stats too soon after showing the notification
         lastQueryTime = System.currentTimeMillis()
-        totalUploadedBytes = 0L
-        totalDownloadedBytes = 0L
+        if (resetTrafficCounters) {
+            totalUploadedBytes = 0L
+            totalDownloadedBytes = 0L
+        }
 
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
