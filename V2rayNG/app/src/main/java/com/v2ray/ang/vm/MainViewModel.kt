@@ -46,8 +46,6 @@ import com.v2ray.ang.ui.mobile.main.MainStatus
 import com.v2ray.ang.ui.mobile.main.MainTestRequests
 import com.v2ray.ang.ui.mobile.main.TrafficStatsUiState
 import com.v2ray.ang.ui.mobile.main.MainUiState
-import com.v2ray.ang.ui.mobile.main.isHealthyFirstConnectCandidate
-import com.v2ray.ang.ui.mobile.main.shouldConnectToFastestHealthyServer
 import com.v2ray.ang.ui.main.GuardPorts
 import com.v2ray.ang.ui.main.GuardSelection
 import com.v2ray.ang.ui.main.GuardSwitch
@@ -87,6 +85,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.runInterruptible
 import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.PatternSyntaxException
 
@@ -243,9 +242,6 @@ class MainViewModel(
     private var healthyPoolTestJob: Job? = null
     private var healthyPoolTestCompletion: CompletableDeferred<Boolean>? = null
     private var healthyPoolTestRequestId: String? = null
-    @Volatile private var healthyConnectOnFirstGood = false
-    @Volatile private var healthyConnectionChosenDuringRefresh = false
-    @Volatile private var healthyRefreshUserSelection: String? = null
     @Volatile
     private var manuallySelectedGuid: String? = null
     private var selectingFromGuard = false
@@ -315,6 +311,8 @@ class MainViewModel(
                 val stats = runCatching {
                     if (!CoreServiceManager.isRunning()) null
                     else CoreServiceManager.queryAllOutboundTrafficStats()
+                }.onFailure {
+                    LogUtil.e(AppConfig.TAG, "Healthy: failed to read traffic statistics", it)
                 }.getOrNull()
 
                 if (stats != null) {
@@ -486,14 +484,6 @@ class MainViewModel(
 
     private fun queueTestResult(result: RealPingResult, request: MainTestRequests.Bulk) {
         pendingTestResults[result.guid] = result.delayMillis
-        if (healthyConnectOnFirstGood &&
-            healthyRefreshJob?.isActive == true &&
-            isHealthyFirstConnectCandidate(result.delayMillis)
-        ) {
-            healthyConnectOnFirstGood = false
-            healthyConnectionChosenDuringRefresh = true
-            if (healthyRefreshUserSelection == null) connectToHealthyServer(result.guid)
-        }
         if (testResultFlushJob?.isActive == true) return
 
         testResultFlushJob = viewModelScope.launch {
@@ -1070,7 +1060,6 @@ class MainViewModel(
     fun updateSelectedGuid(guid: String) {
         if (!selectingFromGuard && guid != uiState.value.selectedGuid) {
             manuallySelectedGuid = guid
-            if (healthyRefreshJob?.isActive == true) healthyRefreshUserSelection = guid
         }
         setSelectServer(guid)
         _uiState.update { it.copy(selectedGuid = guid) }
@@ -1213,9 +1202,6 @@ class MainViewModel(
             return false
         }
 
-        healthyConnectOnFirstGood = true
-        healthyConnectionChosenDuringRefresh = false
-        healthyRefreshUserSelection = null
         _uiState.update { it.copy(isHealthyRefreshing = true) }
         healthyRefreshJob = viewModelScope.launch(ioDispatcher) {
             var outcome = RefreshOutcome.FAILED_OR_CANCELLED
@@ -1239,7 +1225,13 @@ class MainViewModel(
                 if (!runHealthyPoolTest(healthy.guid)) return@launch
 
                 LogUtil.w(AppConfig.TAG, "Healthy: updating subscription sources")
-                AngConfigManager.updateConfigViaSubAll()
+                for (subscription in getSubscriptions()) {
+                    currentCoroutineContext().ensureActive()
+                    runInterruptible(ioDispatcher) {
+                        AngConfigManager.updateConfigViaSub(subscription)
+                    }
+                }
+                currentCoroutineContext().ensureActive()
                 setupGroupTab(forceRefresh = true).join()
 
                 val sourceGroups = getSubscriptions().filter {
@@ -1311,49 +1303,12 @@ class MainViewModel(
                     "Healthy: refresh complete; removed $removed dead, added $added new, total ${getServerGuidList(healthy.guid).size}"
                 )
 
-                val fastest = getServerGuidList(healthy.guid)
-                    .mapNotNull { guid ->
-                        val delayMillis = decodeAffiliationInfo(guid)?.testDelayMillis ?: 0L
-                        if (delayMillis > 0L) guid to delayMillis else null
-                    }
-                    .minByOrNull { it.second }
-
-                if (fastest == null) {
-                    outcome = RefreshOutcome.NO_BACKUP
-                    return@launch
-                }
                 outcome = RefreshOutcome.BACKUP_FOUND
-
-                if (!healthyConnectionChosenDuringRefresh && healthyRefreshUserSelection == null) {
-                    val currentGuid = getSelectServer()
-                    val currentProfile = currentGuid?.let(::decodeServerConfig)
-                    val bestProfile = decodeServerConfig(fastest.first)
-                    val sameServer = currentProfile != null &&
-                        bestProfile != null &&
-                        currentProfile.duplicateIdentity() == bestProfile.duplicateIdentity()
-                    val currentDelay = currentGuid?.let {
-                        decodeAffiliationInfo(it)?.testDelayMillis ?: 0L
-                    } ?: 0L
-                    if (shouldConnectToFastestHealthyServer(
-                            isRunning = uiState.value.isRunning,
-                            currentDelayMillis = currentDelay,
-                            bestDelayMillis = fastest.second,
-                            sameServer = sameServer
-                        )
-                    ) {
-                        withContext(Dispatchers.Main.immediate) {
-                            connectToHealthyServer(fastest.first)
-                        }
-                    }
-                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 LogUtil.e(AppConfig.TAG, "Healthy manual refresh failed", error)
             } finally {
-                healthyConnectOnFirstGood = false
-                healthyConnectionChosenDuringRefresh = false
-                healthyRefreshUserSelection = null
                 withContext(Dispatchers.Main.immediate) {
                     _uiState.update { it.copy(isHealthyRefreshing = false) }
                     healthyGuard.onRefreshFinished(outcome)
@@ -1361,18 +1316,6 @@ class MainViewModel(
             }
         }
         return true
-    }
-
-    private fun connectToHealthyServer(guid: String) {
-        if (uiState.value.isRunning && getSelectServer() == guid) return
-        selectingFromGuard = true
-        try {
-            updateSelectedGuid(guid)
-        } finally {
-            selectingFromGuard = false
-        }
-        _connectRequests.tryEmit(Unit)
-        LogUtil.w(AppConfig.TAG, "Healthy: connecting to selected fast server $guid")
     }
 
     private suspend fun runHealthyPoolTest(groupId: String): Boolean {
@@ -1828,7 +1771,7 @@ class MainViewModel(
         const val SEARCH_QUERY_KEY = "main_search_query"
         const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
         const val HEALTHY_POOL_TEST_TIMEOUT_MS = 300_000L
-        const val TRAFFIC_STATS_POLL_INTERVAL_MS = 5_000L
+        const val TRAFFIC_STATS_POLL_INTERVAL_MS = 1_000L
         const val MAX_HEALTHY_SERVERS = 50
     }
 }
