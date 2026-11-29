@@ -122,7 +122,17 @@ jobs:
         script: |
           cd V2rayNG && ./gradlew :app:connectedPlaystoreDebugAndroidTest
 
+    - name: Upload Android emulator test reports
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: playstore-debug-emulator-test-reports
+        path: ${{ github.workspace }}/V2rayNG/app/build/reports/androidTests/connected/debug/flavors/playstore/
+        if-no-files-found: warn
+        retention-days: 14
+
     - name: Upload Play Store debug ARM64 APK
+      if: always()
       uses: actions/upload-artifact@v7
       with:
         name: playstore-debug-arm64-apk
