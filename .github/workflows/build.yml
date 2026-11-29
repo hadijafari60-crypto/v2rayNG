@@ -93,18 +93,18 @@ jobs:
         cd ${{ github.workspace }}/V2rayNG
         ./gradlew :app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin
 
-    - name: Build Play Store debug APK
+    - name: Build Play Store debug ARM64 APK
       run: |
         cd ${{ github.workspace }}/V2rayNG
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
-        ./gradlew :app:assemblePlaystoreDebug
+        ./gradlew :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a
 
-    - name: Upload Play Store debug APK
+    - name: Upload Play Store debug ARM64 APK
       uses: actions/upload-artifact@v7
       with:
-        name: playstore-debug-apk
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*.apk
+        name: playstore-debug-arm64-apk
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/playstore/debug/*arm64-v8a*.apk
         if-no-files-found: error
         retention-days: 14
 
