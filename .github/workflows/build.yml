@@ -120,9 +120,7 @@ jobs:
         disable-linux-hw-accel: false
         emulator-boot-timeout: 600
         script: |
-          adb shell pm grant com.v2ray.ang android.permission.POST_NOTIFICATIONS || true
-          cd V2rayNG
-          ./gradlew :app:connectedPlaystoreDebugAndroidTest
+          cd V2rayNG && ./gradlew :app:connectedPlaystoreDebugAndroidTest
 
     - name: Upload Play Store debug ARM64 APK
       uses: actions/upload-artifact@v7
