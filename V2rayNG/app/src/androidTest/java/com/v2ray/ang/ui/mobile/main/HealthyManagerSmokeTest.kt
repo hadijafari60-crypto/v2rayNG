@@ -25,16 +25,33 @@ class HealthyManagerSmokeTest {
         launchIntent!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         context.startActivity(launchIntent)
 
-        val connectButton = device.wait(Until.findObject(By.desc("CONNECT")), 20_000)
-        val noInternetButton = if (connectButton == null) {
-            device.wait(Until.findObject(By.desc("NO INTERNET")), 2_000)
+        // MainActivity requests notification permission on first launch. Resolve the
+        // Android system dialog so it cannot cover the Compose screen during the smoke test.
+        val allowNotifications = device.wait(Until.findObject(By.text("Allow")), 5_000)
+        val denyNotifications = if (allowNotifications == null) {
+            device.wait(Until.findObject(By.text("Don't allow")), 1_000)
         } else {
             null
         }
+        (allowNotifications ?: denyNotifications)?.click()
+
         assertTrue(
-            "Home connection control did not appear",
-            connectButton != null || noInternetButton != null
+            "Healthy Manager home screen did not render",
+            device.wait(Until.hasObject(By.text("HEALTHY MANAGER")), 20_000)
         )
+
+        val connectionLabels = listOf(
+            "CONNECT",
+            "NO INTERNET",
+            "INTERNET LOST",
+            "STOP REFRESH",
+            "CONNECTED",
+        )
+        val connectionControlAppeared = connectionLabels.any { label ->
+            device.wait(Until.hasObject(By.desc(label)), 2_000) ||
+                device.hasObject(By.text(label))
+        }
+        assertTrue("Home connection control did not appear", connectionControlAppeared)
 
         assertTrue(
             "Upload speed metric label is missing",
@@ -42,15 +59,15 @@ class HealthyManagerSmokeTest {
         )
         assertTrue(
             "Download speed metric label is missing",
-            device.hasObject(By.textContains("DOWNLOAD SPEED"))
+            device.wait(Until.hasObject(By.textContains("DOWNLOAD SPEED")), 5_000)
         )
         assertTrue(
             "Uploaded total metric label is missing",
-            device.hasObject(By.textContains("UPLOADED"))
+            device.wait(Until.hasObject(By.textContains("UPLOADED")), 5_000)
         )
         assertTrue(
             "Downloaded total metric label is missing",
-            device.hasObject(By.textContains("DOWNLOADED"))
+            device.wait(Until.hasObject(By.textContains("DOWNLOADED")), 5_000)
         )
     }
 }
