@@ -21,6 +21,7 @@ import com.v2ray.ang.dto.GroupMapItem
 import com.v2ray.ang.dto.LocateTarget
 import com.v2ray.ang.dto.RealPingResult
 import com.v2ray.ang.dto.TestServiceMessage
+import com.v2ray.ang.dto.TrafficStats
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.ServerAffiliationInfo
 import com.v2ray.ang.dto.entities.ServersCache
@@ -113,6 +114,9 @@ class MainViewModel(
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
     private val preloadDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
+    private val _trafficStats = MutableStateFlow(TrafficStats())
+    val trafficStats: StateFlow<TrafficStats> = _trafficStats.asStateFlow()
+
     // Probe results are finite and must remain lossless until the ViewModel coalesces them.
     private val mainServiceEventChannel = Channel<MainServiceEvent>(Channel.UNLIMITED)
 
@@ -121,6 +125,11 @@ class MainViewModel(
             val safeIntent = intent ?: return
             val requestId = safeIntent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
             val event = when (safeIntent.getIntExtra("key", 0)) {
+                AppConfig.MSG_TRAFFIC_STATS -> {
+                    safeIntent.serializable<TrafficStats>("content")?.let { _trafficStats.value = it }
+                    null
+                }
+
                 AppConfig.MSG_STATE_RUNNING -> MainServiceEvent.StateRunning
                 AppConfig.MSG_STATE_NOT_RUNNING -> MainServiceEvent.StateNotRunning
                 AppConfig.MSG_STATE_START_SUCCESS -> MainServiceEvent.StateStartSuccess
@@ -234,6 +243,9 @@ class MainViewModel(
     fun selectManualServer(guid: String) = healthyManager.selectManually(guid)
 
     fun refreshHealthyPool() = healthyManager.refresh()
+
+    fun selectedServerName(): String =
+        _uiState.value.selectedGuid?.let { MmkvManager.decodeServerConfig(it)?.remarks }.orEmpty()
 
     private fun createHealthyManagerPorts() = object : HealthyManager.Ports {
         override suspend fun healthyServerGuids(): List<String> =
