@@ -350,7 +350,8 @@ class MainViewModel(
 
     private fun notifyHealthyNetworkChanged() {
         viewModelScope.launch(Dispatchers.Main.immediate) {
-            _uiState.update { it.copy(hasInternet = hasPhysicalInternet()) }
+            val hasInternet = hasPhysicalInternet()
+            _uiState.update { it.copy(hasInternet = hasInternet) }
             healthyGuard.onNetworkChanged()
         }
     }
@@ -365,7 +366,8 @@ class MainViewModel(
         registerNetworkCallback()
         collectServiceEvents()
         viewModelScope.launch(Dispatchers.Main.immediate) {
-            _uiState.update { it.copy(hasInternet = hasPhysicalInternet()) }
+            val hasInternet = hasPhysicalInternet()
+            _uiState.update { it.copy(hasInternet = hasInternet) }
         }
         setupGroupTab()
     }
