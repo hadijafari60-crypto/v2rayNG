@@ -52,13 +52,30 @@ internal class TrafficActivityMonitor(
     }
 }
 
-/** Only traffic routed through the selected proxy outbound proves that the proxy is carrying data. */
+/**
+ * Policy groups use generated proxy-* member tags and balancer tags. Custom profiles may use
+ * arbitrary outbound names, so fall back to all non-direct outbounds when no proxy tag is present.
+ */
+private fun proxyTrafficStats(stats: Iterable<OutboundTrafficStat>): Sequence<OutboundTrafficStat> {
+    val snapshot = stats.toList()
+    val taggedProxy = snapshot.filter {
+        it.tag == "proxy" ||
+            it.tag.startsWith("proxy-") ||
+            it.tag == "balancer" ||
+            it.tag.startsWith("balancer-")
+    }
+    val selected = if (taggedProxy.isNotEmpty()) taggedProxy else snapshot.filter {
+        it.tag != "direct" && it.tag != "block" && it.tag != "dns-out"
+    }
+    return selected.asSequence()
+}
+
 internal fun sumProxyDownlinkBytes(stats: Iterable<OutboundTrafficStat>): Long =
-    stats.asSequence()
-        .filter { it.tag == "proxy" && it.direction.equals("downlink", ignoreCase = true) }
+    proxyTrafficStats(stats)
+        .filter { it.direction.equals("downlink", ignoreCase = true) }
         .sumOf { it.value.coerceAtLeast(0L) }
 
 internal fun sumProxyUplinkBytes(stats: Iterable<OutboundTrafficStat>): Long =
-    stats.asSequence()
-        .filter { it.tag == "proxy" && it.direction.equals("uplink", ignoreCase = true) }
+    proxyTrafficStats(stats)
+        .filter { it.direction.equals("uplink", ignoreCase = true) }
         .sumOf { it.value.coerceAtLeast(0L) }
