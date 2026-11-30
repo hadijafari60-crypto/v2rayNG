@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - work/healthy-connect-on-upstream-2026-11-29
   pull_request:
     branches:
       - master
@@ -71,4 +72,3 @@ jobs:
           name: test-results
           path: V2rayNG/app/build/reports/tests/
           retention-days: 7
-
