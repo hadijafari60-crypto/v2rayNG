@@ -61,12 +61,14 @@ enum class HealthyStage {
     TESTING_SERVERS,
     DONE,
     FAILED,
+    STOPPED,
 }
 
 /**
  * [selecting] is true from the Connect press until the VPN is up (or the attempt is cancelled).
  * [stage] describes the background pool maintenance, which is independent of [selecting].
  * [liveDelayMillis] is the latest measured delay of the connected server (0 when unknown).
+ * [lastRefreshAt] is when the Healthy group was last fully tested and sorted (0 = never).
  * [notice] is a short message about what the connection guard did.
  */
 data class HealthyState(
@@ -77,24 +79,28 @@ data class HealthyState(
     val poolCount: Int = 0,
     val error: String? = null,
     val liveDelayMillis: Long = 0,
+    val lastRefreshAt: Long = 0,
     val notice: String? = null,
 )
 
 /**
  * Connect flow of the home screen.
  *
- * - Connect with no Healthy group: the group is created at once, subscriptions are updated and
- *   speed-tested, the fastest server is connected as soon as a few results exist, and working
- *   servers are added to the group as they are found. Only the best [POOL_SIZE] stay, fastest first.
- * - Connect with a Healthy group: its servers are speed-tested first, the fastest is connected, and
- *   the pool is refreshed in the background. Old speeds stay in place until a server is retested.
- * - Pressing the button while connected disconnects; background maintenance keeps running.
+ * The Connect button only connects; updating and testing is a separate process that Connect starts
+ * when it is needed and that has its own start/stop control:
+ *
+ * - No Healthy group, or not refreshed within the last hour: Connect starts the full process
+ *   (update subscriptions, speed-test, build the group) and connects to the first suitable server.
+ * - Fresh Healthy group: Connect only speed-tests the Healthy servers and connects to the first
+ *   suitable one; the group is retested and sorted in the background.
+ * - Every hour the Healthy group is retested and sorted again while the app process is alive.
+ * - Pressing the button while connected disconnects; background work keeps running.
  * - While connected, the server is probed regularly. If it is slow or unreachable (and the phone
  *   itself has internet), the connection moves to the next best server of the Healthy group.
  *
  * Everything here lives in the UI process and uses only existing app services: the subscription
  * updater, the core test service and the profile storage. The object owns its own scope, so
- * maintenance is not cancelled by VPN stop or by pressing the button again.
+ * the process is not cancelled by VPN stop or by pressing the button again.
  *
  * The core test service is shared with the rest of the app, and other screens may cancel it
  * (a manual test, or the main screen being closed). A cancelled or stalled batch is therefore
@@ -112,8 +118,11 @@ object HealthyConnect {
     const val ERROR_NO_HEALTHY = "NO_HEALTHY_SERVERS"
     const val ERROR_NEEDS_UI = "NEEDS_VPN_PERMISSION"
 
+    private const val KEY_LAST_REFRESH = "healthy_last_refresh_at"
+
     private const val EARLY_RESULTS = 3
     private const val EARLY_GRACE_MS = 6_000L
+    private const val HEALTHY_GRACE_MS = 1_500L
     private const val UPDATE_TIMEOUT_MS = 90_000L
     private const val BATCH_TIMEOUT_MS = 20 * 60_000L
     private const val IDLE_TIMEOUT_MS = 120_000L
@@ -171,6 +180,7 @@ object HealthyConnect {
     private var selectionJob: Job? = null
     private var maintenanceJob: Job? = null
     private var guardJob: Job? = null
+    private var autoRefreshJob: Job? = null
     private var selectionGen = 0L
 
     @Volatile
@@ -254,8 +264,11 @@ object HealthyConnect {
                 return
             }
         }
+        val last = MmkvManager.decodeSettingsLong(KEY_LAST_REFRESH, 0L)
+        _state.update { it.copy(lastRefreshAt = last) }
         // Asks the daemon to report its current running state.
         MessageHelper.sendMsg2Service(app, AppConfig.MSG_REGISTER_CLIENT, "")
+        startAutoRefresh()
     }
 
     /**
@@ -275,6 +288,40 @@ object HealthyConnect {
 
             _state.value.selecting -> cancelSelection()
             else -> startSelection()
+        }
+    }
+
+    /** Starts the full update/test/sort process (the small button under Connect). */
+    fun startMaintenance() {
+        if (!attached || maintenanceActive.value) return
+        scope.launch {
+            val healthy = withContext(Dispatchers.IO) { MmkvManager.decodeServerList(HEALTHY_GROUP_ID).toList() }
+            ensureMaintenance(healthy, full = true)
+        }
+    }
+
+    /**
+     * Stops the update/test process. What was found so far is kept: the Healthy group is brought up
+     * to date with the results that exist.
+     */
+    fun stopMaintenance() {
+        if (!attached) return
+        val job = synchronized(lock) { maintenanceJob }
+        if (job?.isActive != true) return
+        job.cancel()
+        // Stops the shared test service; the paused batch is not resumed because the job is gone.
+        MessageHelper.sendMsg2TestService(app, TestServiceMessage(key = AppConfig.MSG_MEASURE_CONFIG_CANCEL))
+        scope.launch {
+            try {
+                val count = syncPool()
+                if (!maintenanceActive.value) {
+                    _state.update { it.copy(stage = HealthyStage.STOPPED, poolCount = count) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "HealthyConnect: sync after stop failed", e)
+            }
         }
     }
 
@@ -298,14 +345,16 @@ object HealthyConnect {
                 val healthy = withContext(Dispatchers.IO) {
                     MmkvManager.decodeServerList(HEALTHY_GROUP_ID).toList()
                 }
-                ensureMaintenance(healthy)
+                // Full process only when there is no usable group or it has not been refreshed lately.
+                val full = healthy.isEmpty() || RefreshPolicy.isStale(_state.value.lastRefreshAt, System.currentTimeMillis())
+                ensureMaintenance(healthy, full)
                 val healthySet = maintenanceHealthy
 
                 var target: String? = null
                 if (healthySet.isNotEmpty()) {
-                    healthyTestsDone.first { it }
-                    target = bestGuid(healthySet)
+                    target = awaitFirstSuitable(healthySet)
                 }
+                // Nothing in the group worked: the process escalates to the full run, wait for it.
                 if (target == null) target = awaitEarlyBest()
 
                 if (gen != currentGen()) return@launch
@@ -353,6 +402,23 @@ object HealthyConnect {
         positives(results.value, only).entries
             .sortedWith(compareBy<Map.Entry<String, Long>>({ it.value }, { it.key }))
             .firstOrNull()?.key
+
+    /**
+     * The first suitable Healthy server: waits for the first working result (not for all servers),
+     * gives a very short moment for a few more, and returns the best of them. Null when the Healthy
+     * servers have all been tested and none worked.
+     */
+    private suspend fun awaitFirstSuitable(only: Set<String>): String? {
+        val first = combine(results, healthyTestsDone) { map, done -> map to done }
+            .first { (map, done) -> positives(map, only).isNotEmpty() || done }
+        if (positives(first.first, only).isEmpty()) return null
+        withTimeoutOrNull(HEALTHY_GRACE_MS) {
+            combine(results, healthyTestsDone) { map, done ->
+                positives(map, only).size >= EARLY_RESULTS || done
+            }.first { it }
+        }
+        return bestGuid(only)
+    }
 
     /** Waits for a few successful probes (or the end of the run) and returns the best so far. */
     private suspend fun awaitEarlyBest(): String? {
@@ -479,12 +545,12 @@ object HealthyConnect {
                 withContext(Dispatchers.IO) { MmkvManager.setSelectServer(next.first) }
                 lastSwitchAt = System.currentTimeMillis()
                 _selectionTick.update { it + 1 }
-                _state.update { it.copy(notice = "Switched to ${next.second.ifBlank { "next server" }}") }
+                _state.update { it.copy(notice = "Switched to ${next.second.ifBlank { "the next server" }}") }
                 LauncherManager.restartService(app)
             } else {
                 // No spare server in the pool: look for one and reconnect when it is found.
                 lastSwitchAt = System.currentTimeMillis()
-                _state.update { it.copy(notice = "Server unstable, searching for a better one…") }
+                _state.update { it.copy(notice = "Server unstable — looking for a better one…") }
                 startSelection()
             }
         } finally {
@@ -508,7 +574,39 @@ object HealthyConnect {
 
     // ---------- maintenance (update, test, fill) ----------
 
-    private fun ensureMaintenance(healthy: List<String>) {
+    /** Once an hour the Healthy group is retested and sorted again (while the app process lives). */
+    private fun startAutoRefresh() {
+        synchronized(lock) {
+            if (autoRefreshJob?.isActive == true) return
+            autoRefreshJob = scope.launch {
+                while (true) {
+                    delay(RefreshPolicy.nextCheckDelay(_state.value.lastRefreshAt, System.currentTimeMillis()))
+                    if (maintenanceActive.value) continue
+                    if (!RefreshPolicy.isStale(_state.value.lastRefreshAt, System.currentTimeMillis())) continue
+                    val healthy = withContext(Dispatchers.IO) {
+                        MmkvManager.decodeServerList(HEALTHY_GROUP_ID).toList()
+                    }
+                    // Nothing to refresh until the group has been built once.
+                    if (healthy.isEmpty()) continue
+                    ensureMaintenance(healthy, full = false)
+                }
+            }
+        }
+    }
+
+    private fun markRefreshed() {
+        val now = System.currentTimeMillis()
+        MmkvManager.encodeSettings(KEY_LAST_REFRESH, now)
+        _state.update { it.copy(lastRefreshAt = now) }
+    }
+
+    /**
+     * Starts the maintenance process unless one is already running.
+     *
+     * @param full true: also update subscriptions and test every server. false: only retest and sort
+     *             the Healthy servers (it escalates to the full run if none of them works).
+     */
+    private fun ensureMaintenance(healthy: List<String>, full: Boolean) {
         synchronized(lock) {
             if (maintenanceJob?.isActive == true) return
             maintenanceHealthy = healthy.toHashSet()
@@ -527,7 +625,7 @@ object HealthyConnect {
             }
             maintenanceJob = scope.launch {
                 try {
-                    runMaintenance(healthy)
+                    runMaintenance(healthy, full || healthy.isEmpty())
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -543,14 +641,15 @@ object HealthyConnect {
         }
     }
 
-    private suspend fun runMaintenance(healthy: List<String>) {
-        // The Healthy group exists from the very first press, even while it is still empty.
+    private suspend fun runMaintenance(healthy: List<String>, full: Boolean) {
+        // The Healthy group exists from the very first run, even while it is still empty.
         if (withContext(Dispatchers.IO) { ensureHealthyGroup() }) {
             _refreshTick.update { it + 1 }
         }
 
+        var fullRun = full
         coroutineScope {
-            val update = async { updateSubscriptions() }
+            val update = if (fullRun) async { updateSubscriptions() } else null
             val healthyTest = async {
                 try {
                     runBatch(healthy)
@@ -558,22 +657,30 @@ object HealthyConnect {
                     healthyTestsDone.value = true
                 }
             }
-            update.await()
-            _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS) }
+            update?.await()
+            if (fullRun) _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS) }
             healthyTest.await()
         }
 
-        val candidates = withContext(Dispatchers.IO) { collectCandidates() }
-        _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS, totalCount = it.totalCount + candidates.size) }
-        runBatch(candidates.map { it.guid })
+        // A quick run found nothing working in the group: do the full run after all.
+        if (!fullRun && healthy.isNotEmpty() && results.value.none { (guid, delay) -> guid in healthy && delay > 0L }) {
+            fullRun = true
+            _state.update { it.copy(stage = HealthyStage.UPDATING_SUBSCRIPTIONS) }
+            updateSubscriptions()
+        }
+
+        if (fullRun) {
+            val candidates = withContext(Dispatchers.IO) { collectCandidates() }
+            _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS, totalCount = it.totalCount + candidates.size) }
+            runBatch(candidates.map { it.guid })
+        }
 
         val count = syncPool()
-        _state.update {
-            if (count > 0) {
-                it.copy(stage = HealthyStage.DONE, poolCount = count, error = null)
-            } else {
-                it.copy(stage = HealthyStage.FAILED, error = ERROR_NO_HEALTHY)
-            }
+        if (count > 0 && results.value.any { it.value > 0L }) {
+            markRefreshed()
+            _state.update { it.copy(stage = HealthyStage.DONE, poolCount = count, error = null) }
+        } else {
+            _state.update { it.copy(stage = HealthyStage.FAILED, error = ERROR_NO_HEALTHY) }
         }
     }
 
