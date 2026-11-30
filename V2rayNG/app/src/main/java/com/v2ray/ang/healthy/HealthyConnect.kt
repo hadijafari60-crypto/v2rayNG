@@ -32,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -82,6 +83,10 @@ data class HealthyState(
  * Everything here lives in the UI process and uses only existing app services: the subscription
  * updater, the core test service and the profile storage. The object owns its own scope, so
  * maintenance is not cancelled by VPN stop or by pressing the button again.
+ *
+ * The core test service is shared with the rest of the app, and other screens may cancel it
+ * (a manual test, or the main screen being closed). A cancelled or stalled batch is therefore
+ * resumed with only the servers that have no result yet.
  */
 object HealthyConnect {
     const val HEALTHY_GROUP_ID = "healthy_pool_group"
@@ -99,7 +104,12 @@ object HealthyConnect {
     private const val EARLY_GRACE_MS = 6_000L
     private const val UPDATE_TIMEOUT_MS = 90_000L
     private const val BATCH_TIMEOUT_MS = 20 * 60_000L
+    private const val IDLE_TIMEOUT_MS = 120_000L
+    private const val MAX_BATCH_RESENDS = 6
+    private const val RESEND_DELAY_MS = 2_000L
     private const val START_WAIT_MS = 25_000L
+
+    private enum class BatchOutcome { FINISHED, CANCELLED, STALLED }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Any()
@@ -136,7 +146,9 @@ object HealthyConnect {
     private var selectionGen = 0L
 
     private val myRequests: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    private val pendingBatches = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
+    /** Completes with true when the request was cancelled, false when it finished normally. */
+    private val pendingBatches = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
     /** True while a background update/test/fill run is active. */
     fun isBusy(): Boolean = maintenanceActive.value
@@ -163,8 +175,8 @@ object HealthyConnect {
                     }
                 }
 
-                AppConfig.MSG_MEASURE_CONFIG_FINISH,
-                AppConfig.MSG_MEASURE_CONFIG_CANCEL -> pendingBatches.remove(requestId)?.complete(Unit)
+                AppConfig.MSG_MEASURE_CONFIG_FINISH -> pendingBatches.remove(requestId)?.complete(false)
+                AppConfig.MSG_MEASURE_CONFIG_CANCEL -> pendingBatches.remove(requestId)?.complete(true)
             }
         }
     }
@@ -404,13 +416,39 @@ object HealthyConnect {
         return out
     }
 
-    /** Runs one batch in the core test service and waits for it to finish. */
+    /** A server has a result once its delay is non-zero (positive = ok, negative = failed). */
+    private fun hasResult(guid: String): Boolean {
+        val delay = results.value[guid]
+            ?: MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis
+            ?: 0L
+        return delay != 0L
+    }
+
+    /**
+     * Tests [guids] in the core test service. If the service is cancelled by another part of the
+     * app, or stops reporting, the servers without a result are sent again (bounded retries).
+     */
     private suspend fun runBatch(guids: List<String>) {
         if (guids.isEmpty()) return
         withContext(Dispatchers.IO) { MmkvManager.clearAllTestDelayResults(guids) }
 
+        var pending = guids
+        var resends = 0
+        while (pending.isNotEmpty()) {
+            val outcome = runOneRequest(pending)
+            if (outcome == BatchOutcome.FINISHED) return
+
+            pending = withContext(Dispatchers.IO) { guids.filterNot { hasResult(it) } }
+            if (pending.isEmpty() || resends >= MAX_BATCH_RESENDS) return
+            resends++
+            LogUtil.w(AppConfig.TAG, "HealthyConnect: batch $outcome, resending ${pending.size} servers ($resends)")
+            delay(RESEND_DELAY_MS)
+        }
+    }
+
+    private suspend fun runOneRequest(guids: List<String>): BatchOutcome {
         val requestId = UUID.randomUUID().toString()
-        val done = CompletableDeferred<Unit>()
+        val done = CompletableDeferred<Boolean>()
         myRequests.add(requestId)
         pendingBatches[requestId] = done
         try {
@@ -423,7 +461,25 @@ object HealthyConnect {
                 ),
                 requestId
             )
-            withTimeoutOrNull(BATCH_TIMEOUT_MS) { done.await() }
+            val deadline = System.currentTimeMillis() + BATCH_TIMEOUT_MS
+            var lastProgress = results.value.size
+            while (true) {
+                val cancelled = withTimeoutOrNull(IDLE_TIMEOUT_MS) { done.await() }
+                if (cancelled != null) {
+                    return if (cancelled) BatchOutcome.CANCELLED else BatchOutcome.FINISHED
+                }
+                // No event for a while: keep waiting only while results are still arriving.
+                val progress = results.value.size
+                if (progress == lastProgress || System.currentTimeMillis() > deadline) {
+                    return BatchOutcome.STALLED
+                }
+                lastProgress = progress
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "HealthyConnect: test request failed", e)
+            return BatchOutcome.STALLED
         } finally {
             myRequests.remove(requestId)
             pendingBatches.remove(requestId)
