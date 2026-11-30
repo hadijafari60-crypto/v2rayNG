@@ -14,8 +14,6 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -224,7 +222,8 @@ fun MainScreen(
                                 MainMoreMenuAction.TestAllRealPing -> onAction(MainAction.TestRealAllServers)
                                 MainMoreMenuAction.UpdateSubscriptions -> showUpdateSubDialog = true
                             }
-                        }
+                        },
+                        onHomeClick = goHome
                     )
                 }
             },
@@ -244,6 +243,9 @@ fun MainScreen(
                     server = homeServer,
                     selectedGuid = selectedGuid,
                     onMainButtonClick = { HealthyConnect.onMainButton(isRunning) },
+                    onMaintenanceClick = {
+                        if (HealthyConnect.isBusy()) HealthyConnect.stopMaintenance() else HealthyConnect.startMaintenance()
+                    },
                     onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
                     modifier = Modifier
                         .fillMaxSize()
@@ -262,8 +264,6 @@ fun MainScreen(
                                     end = innerPadding.calculateEndPadding(layoutDirection)
                                 )
                         ) {
-                            TextButton(onClick = goHome) { Text("← HOME") }
-
                             if (groups.size > 1) {
                                 GroupTabBar(
                                     groups = groups,
