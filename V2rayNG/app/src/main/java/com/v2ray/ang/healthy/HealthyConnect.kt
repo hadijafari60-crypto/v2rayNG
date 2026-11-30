@@ -5,10 +5,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.RealPingResult
 import com.v2ray.ang.dto.TestServiceMessage
 import com.v2ray.ang.dto.TrafficStatsUiState
@@ -43,10 +46,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class HealthyStage {
     IDLE,
@@ -60,6 +66,8 @@ enum class HealthyStage {
 /**
  * [selecting] is true from the Connect press until the VPN is up (or the attempt is cancelled).
  * [stage] describes the background pool maintenance, which is independent of [selecting].
+ * [liveDelayMillis] is the latest measured delay of the connected server (0 when unknown).
+ * [notice] is a short message about what the connection guard did.
  */
 data class HealthyState(
     val stage: HealthyStage = HealthyStage.IDLE,
@@ -68,17 +76,21 @@ data class HealthyState(
     val totalCount: Int = 0,
     val poolCount: Int = 0,
     val error: String? = null,
+    val liveDelayMillis: Long = 0,
+    val notice: String? = null,
 )
 
 /**
  * Connect flow of the home screen.
  *
- * - Connect with no Healthy group: update subscriptions, speed-test, connect to the fastest server
- *   as soon as a few results exist, keep testing, and finally store the best [POOL_SIZE] servers
- *   in the Healthy group.
- * - Connect with a Healthy group: speed-test the Healthy servers first, connect to the fastest,
- *   and refresh the pool in the background.
+ * - Connect with no Healthy group: the group is created at once, subscriptions are updated and
+ *   speed-tested, the fastest server is connected as soon as a few results exist, and working
+ *   servers are added to the group as they are found. Only the best [POOL_SIZE] stay, fastest first.
+ * - Connect with a Healthy group: its servers are speed-tested first, the fastest is connected, and
+ *   the pool is refreshed in the background. Old speeds stay in place until a server is retested.
  * - Pressing the button while connected disconnects; background maintenance keeps running.
+ * - While connected, the server is probed regularly. If it is slow or unreachable (and the phone
+ *   itself has internet), the connection moves to the next best server of the Healthy group.
  *
  * Everything here lives in the UI process and uses only existing app services: the subscription
  * updater, the core test service and the profile storage. The object owns its own scope, so
@@ -108,11 +120,24 @@ object HealthyConnect {
     private const val MAX_BATCH_RESENDS = 6
     private const val RESEND_DELAY_MS = 2_000L
     private const val START_WAIT_MS = 25_000L
+    private const val POOL_SYNC_INTERVAL_MS = 4_000L
+
+    // Connection guard.
+    private const val GUARD_FIRST_DELAY_MS = 15_000L
+    private const val GUARD_INTERVAL_MS = 20_000L
+    private const val GUARD_RETRY_MS = 4_000L
+    private const val GUARD_AFTER_SWITCH_MS = 30_000L
+    private const val PROBE_TIMEOUT_MS = 15_000L
+    private const val MAX_OK_DELAY_MS = 4_000L
+    private const val CONFIRM_FAILURES = 2
+    private const val MIN_SWITCH_GAP_MS = 60_000L
+    private const val BAD_SERVER_MS = 10 * 60_000L
 
     private enum class BatchOutcome { FINISHED, CANCELLED, STALLED }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Any()
+    private val poolMutex = Mutex()
 
     private lateinit var app: Application
 
@@ -135,6 +160,8 @@ object HealthyConnect {
     val connectRequests: SharedFlow<Unit> = _connectRequests.asSharedFlow()
 
     private val _running = MutableStateFlow(false)
+
+    /** Fresh results of the current run (positive = ok, negative = failed). */
     private val results = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val maintenanceActive = MutableStateFlow(false)
     private val healthyTestsDone = MutableStateFlow(true)
@@ -143,12 +170,26 @@ object HealthyConnect {
     private var maintenanceHealthy: Set<String> = emptySet()
     private var selectionJob: Job? = null
     private var maintenanceJob: Job? = null
+    private var guardJob: Job? = null
     private var selectionGen = 0L
+
+    @Volatile
+    private var switching = false
+
+    @Volatile
+    private var lastSwitchAt = 0L
+    private val poolSyncPending = AtomicBoolean(false)
+
+    private val profileCache = ConcurrentHashMap<String, ProfileItem>()
+
+    /** Endpoints that failed recently, by connection identity, with the time the mark expires. */
+    private val badUntil = ConcurrentHashMap<ProfileItem, Long>()
 
     private val myRequests: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Completes with true when the request was cancelled, false when it finished normally. */
     private val pendingBatches = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+    private val delayWaiters = ConcurrentHashMap<String, CompletableDeferred<Long>>()
 
     /** True while a background update/test/fill run is active. */
     fun isBusy(): Boolean = maintenanceActive.value
@@ -159,15 +200,29 @@ object HealthyConnect {
             val requestId = message.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
             when (message.getIntExtra("key", 0)) {
                 AppConfig.MSG_STATE_RUNNING,
-                AppConfig.MSG_STATE_START_SUCCESS -> _running.value = true
+                AppConfig.MSG_STATE_START_SUCCESS -> {
+                    _running.value = true
+                    startGuardIfNeeded()
+                }
 
                 AppConfig.MSG_STATE_NOT_RUNNING,
                 AppConfig.MSG_STATE_STOP_SUCCESS,
-                AppConfig.MSG_STATE_START_FAILURE -> _running.value = false
+                AppConfig.MSG_STATE_START_FAILURE -> {
+                    _running.value = false
+                    _state.update { it.copy(liveDelayMillis = 0) }
+                }
 
                 MSG_TRAFFIC_STATS_UPDATE -> message
                     .serializable<TrafficStatsUiState>("content")
                     ?.let(TrafficStatsUiStateStore::update)
+
+                AppConfig.MSG_MEASURE_DELAY_RESULT -> {
+                    message.serializable<ConnectionTestResult>("content")?.let {
+                        delayWaiters.remove(requestId)?.complete(it.delayMillis)
+                    }
+                }
+
+                AppConfig.MSG_MEASURE_DELAY_CANCEL -> delayWaiters.remove(requestId)?.complete(-1L)
 
                 AppConfig.MSG_MEASURE_CONFIG_SUCCESS -> {
                     if (requestId in myRequests) {
@@ -238,7 +293,7 @@ object HealthyConnect {
         val gen = synchronized(lock) { ++selectionGen }
         selectionJob?.cancel()
         selectionJob = scope.launch {
-            _state.update { it.copy(selecting = true, error = null) }
+            _state.update { it.copy(selecting = true, error = null, notice = null) }
             try {
                 val healthy = withContext(Dispatchers.IO) {
                     MmkvManager.decodeServerList(HEALTHY_GROUP_ID).toList()
@@ -270,8 +325,29 @@ object HealthyConnect {
         }
     }
 
+    private fun profileOf(guid: String): ProfileItem? =
+        profileCache[guid] ?: MmkvManager.decodeServerConfig(guid)
+
+    private fun isBad(guid: String): Boolean {
+        if (badUntil.isEmpty()) return false
+        val identity = profileOf(guid)?.duplicateIdentity() ?: return false
+        val until = badUntil[identity] ?: return false
+        if (until <= System.currentTimeMillis()) {
+            badUntil.remove(identity)
+            return false
+        }
+        return true
+    }
+
+    private fun markBad(guid: String) {
+        val identity = profileOf(guid)?.duplicateIdentity() ?: return
+        badUntil[identity] = System.currentTimeMillis() + BAD_SERVER_MS
+    }
+
     private fun positives(map: Map<String, Long>, only: Set<String>?): Map<String, Long> =
-        map.filter { (guid, delay) -> delay > 0L && (only == null || guid in only) }
+        map.filter { (guid, delay) ->
+            delay > 0L && (only == null || guid in only) && !isBad(guid)
+        }
 
     private fun bestGuid(only: Set<String>? = null): String? =
         positives(results.value, only).entries
@@ -313,6 +389,123 @@ object HealthyConnect {
         LauncherManager.restartServiceOrStart(app) { LauncherManager.startService(app) }
     }
 
+    // ---------- connection guard ----------
+
+    private fun startGuardIfNeeded() {
+        synchronized(lock) {
+            if (guardJob?.isActive == true) return
+            guardJob = scope.launch { runGuard() }
+        }
+    }
+
+    private suspend fun runGuard() {
+        var failures = 0
+        delay(GUARD_FIRST_DELAY_MS)
+        while (_running.value) {
+            if (_state.value.selecting || switching) {
+                delay(GUARD_INTERVAL_MS)
+                continue
+            }
+            val rtt = probeCurrent()
+            _state.update { it.copy(liveDelayMillis = if (rtt > 0L) rtt else 0L) }
+            if (rtt in 1..MAX_OK_DELAY_MS) {
+                failures = 0
+                delay(GUARD_INTERVAL_MS)
+                continue
+            }
+
+            failures++
+            if (failures < CONFIRM_FAILURES) {
+                delay(GUARD_RETRY_MS)
+                continue
+            }
+            failures = 0
+
+            // No real internet is not a server fault: never switch because of it.
+            if (!hasUnderlyingInternet()) {
+                delay(GUARD_INTERVAL_MS)
+                continue
+            }
+            if (System.currentTimeMillis() - lastSwitchAt < MIN_SWITCH_GAP_MS) {
+                delay(GUARD_INTERVAL_MS)
+                continue
+            }
+            switchToNext()
+            delay(GUARD_AFTER_SWITCH_MS)
+        }
+        _state.update { it.copy(liveDelayMillis = 0) }
+    }
+
+    /** Measures the delay of the running server through the core. Returns -1 on failure. */
+    private suspend fun probeCurrent(): Long {
+        val id = UUID.randomUUID().toString()
+        val waiter = CompletableDeferred<Long>()
+        delayWaiters[id] = waiter
+        try {
+            MessageHelper.sendMsg2ServiceForResult(app, AppConfig.MSG_MEASURE_DELAY, id) { handled ->
+                if (!handled) waiter.complete(-1L)
+            }
+            return withTimeoutOrNull(PROBE_TIMEOUT_MS) { waiter.await() } ?: -1L
+        } finally {
+            delayWaiters.remove(id)
+        }
+    }
+
+    /** True when a non-VPN network with validated internet exists (the VPN itself does not count). */
+    @Suppress("DEPRECATION")
+    private fun hasUnderlyingInternet(): Boolean {
+        return try {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.allNetworks.any { network ->
+                val caps = cm.getNetworkCapabilities(network) ?: return@any false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                        !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            }
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "HealthyConnect: internet check failed", e)
+            true
+        }
+    }
+
+    private suspend fun switchToNext() {
+        switching = true
+        try {
+            val current = MmkvManager.getSelectServer()
+            if (current != null) markBad(current)
+
+            val next = withContext(Dispatchers.IO) { nextPoolServer(current) }
+            if (next != null) {
+                withContext(Dispatchers.IO) { MmkvManager.setSelectServer(next.first) }
+                lastSwitchAt = System.currentTimeMillis()
+                _selectionTick.update { it + 1 }
+                _state.update { it.copy(notice = "Switched to ${next.second.ifBlank { "next server" }}") }
+                LauncherManager.restartService(app)
+            } else {
+                // No spare server in the pool: look for one and reconnect when it is found.
+                lastSwitchAt = System.currentTimeMillis()
+                _state.update { it.copy(notice = "Server unstable, searching for a better one…") }
+                startSelection()
+            }
+        } finally {
+            switching = false
+        }
+    }
+
+    /** The fastest Healthy server that is not the current one and not marked bad: (guid, remarks). */
+    private fun nextPoolServer(current: String?): Pair<String, String>? {
+        return MmkvManager.decodeServerList(HEALTHY_GROUP_ID).asSequence()
+            .filter { it != current && !isBad(it) }
+            .mapNotNull { guid ->
+                val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                if (delay <= 0L) return@mapNotNull null
+                val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+                Triple(guid, profile.remarks, delay)
+            }
+            .minByOrNull { it.third }
+            ?.let { it.first to it.second }
+    }
+
     // ---------- maintenance (update, test, fill) ----------
 
     private fun ensureMaintenance(healthy: List<String>) {
@@ -320,14 +513,16 @@ object HealthyConnect {
             if (maintenanceJob?.isActive == true) return
             maintenanceHealthy = healthy.toHashSet()
             results.value = emptyMap()
+            profileCache.clear()
             healthyTestsDone.value = healthy.isEmpty()
             maintenanceActive.value = true
             _state.update {
-                HealthyState(
+                it.copy(
                     stage = if (healthy.isEmpty()) HealthyStage.UPDATING_SUBSCRIPTIONS else HealthyStage.TESTING_HEALTHY,
-                    selecting = it.selecting,
+                    testedCount = 0,
                     totalCount = healthy.size,
                     poolCount = healthy.size,
+                    error = null,
                 )
             }
             maintenanceJob = scope.launch {
@@ -349,6 +544,11 @@ object HealthyConnect {
     }
 
     private suspend fun runMaintenance(healthy: List<String>) {
+        // The Healthy group exists from the very first press, even while it is still empty.
+        if (withContext(Dispatchers.IO) { ensureHealthyGroup() }) {
+            _refreshTick.update { it + 1 }
+        }
+
         coroutineScope {
             val update = async { updateSubscriptions() }
             val healthyTest = async {
@@ -367,7 +567,7 @@ object HealthyConnect {
         _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS, totalCount = it.totalCount + candidates.size) }
         runBatch(candidates.map { it.guid })
 
-        val count = withContext(Dispatchers.IO) { savePool(healthy, candidates) }
+        val count = syncPool()
         _state.update {
             if (count > 0) {
                 it.copy(stage = HealthyStage.DONE, poolCount = count, error = null)
@@ -411,26 +611,19 @@ object HealthyConnect {
             val profile = MmkvManager.decodeServerConfig(guid) ?: continue
             if (profile.configType.isComplexType()) continue
             if (!seen.add(profile.duplicateIdentity())) continue
+            profileCache[guid] = profile
             out += Candidate(guid, profile)
         }
         return out
     }
 
-    /** A server has a result once its delay is non-zero (positive = ok, negative = failed). */
-    private fun hasResult(guid: String): Boolean {
-        val delay = results.value[guid]
-            ?: MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis
-            ?: 0L
-        return delay != 0L
-    }
-
     /**
-     * Tests [guids] in the core test service. If the service is cancelled by another part of the
-     * app, or stops reporting, the servers without a result are sent again (bounded retries).
+     * Tests [guids] in the core test service. Previous speeds stay stored until a server is retested.
+     * If the service is cancelled by another part of the app, or stops reporting, the servers
+     * without a fresh result are sent again (bounded retries).
      */
     private suspend fun runBatch(guids: List<String>) {
         if (guids.isEmpty()) return
-        withContext(Dispatchers.IO) { MmkvManager.clearAllTestDelayResults(guids) }
 
         var pending = guids
         var resends = 0
@@ -438,7 +631,8 @@ object HealthyConnect {
             val outcome = runOneRequest(pending)
             if (outcome == BatchOutcome.FINISHED) return
 
-            pending = withContext(Dispatchers.IO) { guids.filterNot { hasResult(it) } }
+            val fresh = results.value
+            pending = guids.filterNot { fresh.containsKey(it) }
             if (pending.isEmpty() || resends >= MAX_BATCH_RESENDS) return
             resends++
             LogUtil.w(AppConfig.TAG, "HealthyConnect: batch $outcome, resending ${pending.size} servers ($resends)")
@@ -495,58 +689,132 @@ object HealthyConnect {
                 poolCount = maxOf(it.poolCount, positiveCount),
             )
         }
+        if (delayMillis > 0L) schedulePoolSync()
     }
 
-    /**
-     * Replaces the Healthy group with copies of the best [POOL_SIZE] servers.
-     * Copies (not moves) keep the pool intact when a subscription is refreshed.
-     *
-     * @return the number of servers stored, or 0 when nothing worked (the old pool is kept).
-     */
-    private fun savePool(healthy: List<String>, candidates: List<Candidate>): Int {
-        val entries = ArrayList<RankedServer>(healthy.size + candidates.size)
+    // ---------- the Healthy group ----------
 
-        fun add(guid: String, known: ProfileItem?) {
-            val profile = known ?: MmkvManager.decodeServerConfig(guid) ?: return
-            val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis
-                ?: results.value[guid]
-                ?: 0L
+    /** Creates the empty Healthy group if it does not exist. Returns true when it was created. */
+    private fun ensureHealthyGroup(): Boolean {
+        if (MmkvManager.decodeSubscription(HEALTHY_GROUP_ID) != null) return false
+        MmkvManager.encodeSubscription(
+            HEALTHY_GROUP_ID,
+            SubscriptionItem(remarks = HEALTHY_GROUP_NAME, enabled = true)
+        )
+        SettingsChangeManager.makeSetupGroupTab()
+        return true
+    }
+
+    /** Updates the group shortly after new working servers show up, at most once per interval. */
+    private fun schedulePoolSync() {
+        if (!poolSyncPending.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                delay(POOL_SYNC_INTERVAL_MS)
+                syncPool()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "HealthyConnect: pool sync failed", e)
+            } finally {
+                poolSyncPending.set(false)
+            }
+        }
+    }
+
+    private suspend fun syncPool(): Int =
+        poolMutex.withLock { withContext(Dispatchers.IO) { syncPoolBlocking() } }
+
+    /**
+     * Brings the Healthy group in line with the best [POOL_SIZE] known servers: working servers are
+     * added as copies, slower ones beyond the limit are removed, and the group is sorted fastest
+     * first. Kept servers keep their identity, so the connected server is never swapped under the
+     * running VPN. Servers not retested yet keep their previous speed.
+     *
+     * @return the number of servers in the group afterwards (an unchanged group if nothing works).
+     */
+    private fun syncPoolBlocking(): Int {
+        val poolList = MmkvManager.decodeServerList(HEALTHY_GROUP_ID)
+        val poolSet = poolList.toHashSet()
+
+        val entries = ArrayList<RankedServer>()
+        val poolProfiles = HashMap<String, ProfileItem>()
+        for (guid in poolList) {
+            val profile = MmkvManager.decodeServerConfig(guid) ?: continue
+            poolProfiles[guid] = profile
+            val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
             entries += RankedServer(guid, profile, delay)
         }
-        healthy.forEach { add(it, null) }
-        candidates.forEach { add(it.guid, it.profile) }
+        for ((guid, delay) in results.value) {
+            if (delay <= 0L || guid in poolSet) continue
+            val profile = profileCache[guid] ?: MmkvManager.decodeServerConfig(guid) ?: continue
+            entries += RankedServer(guid, profile, delay)
+        }
 
         val top = HealthyRanking.top(entries, POOL_SIZE)
-        if (top.isEmpty()) return 0
+        if (top.isEmpty()) return poolList.size
 
-        if (MmkvManager.decodeSubscription(HEALTHY_GROUP_ID) == null) {
-            MmkvManager.encodeSubscription(
-                HEALTHY_GROUP_ID,
-                SubscriptionItem(remarks = HEALTHY_GROUP_NAME, enabled = true)
-            )
+        ensureHealthyGroup()
+
+        val topIdentities = top.mapTo(HashSet()) { it.profile.duplicateIdentity() }
+        val poolByIdentity = HashMap<ProfileItem, String>()
+        val surplus = ArrayList<String>()
+        for (guid in poolList) {
+            val profile = poolProfiles[guid]
+            if (profile == null) {
+                surplus += guid
+                continue
+            }
+            if (poolByIdentity.putIfAbsent(profile.duplicateIdentity(), guid) != null) surplus += guid
         }
 
-        // New profiles are inserted at the head of the list, so insert slowest first.
-        val profiles = LinkedHashMap<String, ProfileItem>()
-        val delays = HashMap<String, Long>()
+        val selected = MmkvManager.getSelectServer()
+        val toRemove = ArrayList<String>(surplus)
+        poolByIdentity.forEach { (identity, guid) ->
+            if (identity !in topIdentities) toRemove += guid
+        }
+        toRemove.removeAll { it == selected }
+
+        val newProfiles = LinkedHashMap<String, ProfileItem>()
+        val newDelays = HashMap<String, Long>()
+        var changed = toRemove.isNotEmpty()
+
+        // New profiles go to the head of the group, so insert slowest first.
         top.asReversed().forEach { ranked ->
-            val guid = Utils.getUuid()
-            profiles[guid] = ranked.profile.copy(
-                subscriptionId = HEALTHY_GROUP_ID,
-                addedTime = System.currentTimeMillis()
-            )
-            delays[guid] = ranked.delayMillis
-        }
-        MmkvManager.saveServerProfiles(profiles, emptyMap(), HEALTHY_GROUP_ID, append = false)
-        delays.forEach { (guid, delay) -> MmkvManager.encodeServerTestDelayMillis(guid, delay) }
-        try {
-            AngConfigManager.sortByTestResultsForSub(HEALTHY_GROUP_ID)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "HealthyConnect: sorting the Healthy group failed", e)
+            val identity = ranked.profile.duplicateIdentity()
+            val existing = poolByIdentity[identity]
+            if (existing != null) {
+                val stored = MmkvManager.decodeServerAffiliationInfo(existing)?.testDelayMillis ?: 0L
+                if (stored != ranked.delayMillis) {
+                    MmkvManager.encodeServerTestDelayMillis(existing, ranked.delayMillis)
+                    changed = true
+                }
+            } else {
+                val guid = Utils.getUuid()
+                newProfiles[guid] = ranked.profile.copy(
+                    subscriptionId = HEALTHY_GROUP_ID,
+                    addedTime = System.currentTimeMillis()
+                )
+                newDelays[guid] = ranked.delayMillis
+            }
         }
 
-        _refreshTick.update { it + 1 }
-        _selectionTick.update { it + 1 }
-        return top.size
+        if (toRemove.isNotEmpty()) {
+            MmkvManager.removeServers(toRemove, HEALTHY_GROUP_ID)
+        }
+        if (newProfiles.isNotEmpty()) {
+            MmkvManager.saveServerProfiles(newProfiles, emptyMap(), HEALTHY_GROUP_ID, append = true)
+            newDelays.forEach { (guid, delay) -> MmkvManager.encodeServerTestDelayMillis(guid, delay) }
+            changed = true
+        }
+        if (changed) {
+            try {
+                AngConfigManager.sortByTestResultsForSub(HEALTHY_GROUP_ID)
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "HealthyConnect: sorting the Healthy group failed", e)
+            }
+            _refreshTick.update { it + 1 }
+        }
+        return MmkvManager.decodeServerList(HEALTHY_GROUP_ID).size
     }
 }
