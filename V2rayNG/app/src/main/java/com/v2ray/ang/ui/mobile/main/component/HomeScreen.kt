@@ -1,31 +1,43 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,13 +50,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.TrafficStatsUiState
@@ -53,6 +72,8 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.healthy.HealthyConnect
 import com.v2ray.ang.healthy.HealthyStage
 import com.v2ray.ang.healthy.HealthyState
+import kotlin.math.PI
+import kotlin.math.sin
 
 /** What the home screen shows about the selected server. */
 data class HomeServerInfo(
@@ -120,6 +141,10 @@ fun HomeTopBar(
     )
 }
 
+/**
+ * One-screen home: a single big Connect button (its colour, glow and label carry the connection
+ * state), the current server as a tappable pill, and two compact tiles at the bottom.
+ */
 @Composable
 fun HomeScreen(
     isRunning: Boolean,
@@ -141,108 +166,75 @@ fun HomeScreen(
     val shownDelay = healthyState.liveDelayMillis.takeIf { isRunning && it > 0L }
         ?: server?.delayMillis?.takeIf { it > 0L }
 
+    val message = healthyState.notice ?: errorText(healthyState.error)
+    val messageIsError = healthyState.notice == null && healthyState.error != null
+
     var showServerPicker by remember { mutableStateOf(false) }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
-        ConnectHero(
-            isRunning = isRunning,
-            connecting = connecting,
-            healthyState = healthyState,
-            onMainButtonClick = onMainButtonClick,
-        )
+        // The button shrinks on short screens so nothing ever needs scrolling.
+        val buttonSize = (maxHeight * 0.38f).coerceIn(140.dp, 200.dp)
 
-        HealthyCard(
-            state = healthyState,
-            running = maintenanceRunning,
-            onMaintenanceClick = onMaintenanceClick,
-        )
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
-                SectionLabel("CONNECTION")
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = server?.remarks?.ifBlank { "Server" } ?: "No server selected",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.size(12.dp))
-                        Text(
-                            text = shownDelay?.let { "$it ms" } ?: "— ms",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    if (!server?.address.isNullOrBlank()) {
-                        Text(
-                            text = server?.address.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                HorizontalDivider()
-
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    TrafficMetric(
-                        title = "↓ DOWNLOAD",
-                        value = trafficStats.downloadBytesPerSecond.toSpeedString(),
-                        accent = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TrafficMetric(
-                        title = "↑ UPLOAD",
-                        value = trafficStats.uploadBytesPerSecond.toSpeedString(),
-                        accent = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    TrafficMetric(
-                        title = "↓ DOWNLOADED",
-                        value = formatTrafficBytes(trafficStats.downloadedBytes),
-                        accent = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TrafficMetric(
-                        title = "↑ UPLOADED",
-                        value = formatTrafficBytes(trafficStats.uploadedBytes),
-                        accent = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                OutlinedButton(
+                ConnectButton(
+                    isRunning = isRunning,
+                    connecting = connecting,
+                    buttonSize = buttonSize,
+                    onClick = onMainButtonClick,
+                )
+                Spacer(Modifier.height(10.dp))
+                ServerPill(
+                    name = server?.remarks?.ifBlank { "Server" } ?: "Choose a server",
+                    delayMillis = shownDelay,
                     onClick = { showServerPicker = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text("Change server")
+                )
+                if (message != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                HealthyTile(
+                    state = healthyState,
+                    running = maintenanceRunning,
+                    onMaintenanceClick = onMaintenanceClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                SpeedTile(
+                    stats = trafficStats,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
             }
         }
     }
@@ -284,6 +276,7 @@ fun HomeScreen(
                                         text = "${index + 1}. ${item.remarks.ifBlank { "Server" }}",
                                         modifier = Modifier.weight(1f),
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                     Text(
@@ -304,220 +297,316 @@ fun HomeScreen(
     }
 }
 
-/** Connection status, the big Connect button, and short messages about the connection. */
+private val ConnectedGreen = Color(0xFF2E9F5B)
+private val ConnectedGreenDark = Color(0xFF1B7A43)
+private val ConnectingAmber = Color(0xFFE5A400)
+private val ConnectingAmberDark = Color(0xFFC08400)
+
+/**
+ * The Connect button. The state is shown by colour (grey, amber, green), a soft halo, rings that
+ * pulse while connecting, a slow breathing glow while connected, and a small press effect.
+ */
 @Composable
-private fun ConnectHero(
+private fun ConnectButton(
     isRunning: Boolean,
     connecting: Boolean,
-    healthyState: HealthyState,
-    onMainButtonClick: () -> Unit,
+    buttonSize: Dp,
+    onClick: () -> Unit,
 ) {
-    val statusText = when {
-        isRunning -> "Connected"
-        connecting -> "Connecting…"
-        else -> "Not connected"
+    val colors = MaterialTheme.colorScheme
+    val topTarget = when {
+        isRunning -> ConnectedGreen
+        connecting -> ConnectingAmber
+        else -> colors.surfaceContainerHighest
     }
-    val statusColor = when {
-        isRunning -> Color(0xFF2E9F5B)
-        connecting -> Color(0xFFE0A100)
-        else -> MaterialTheme.colorScheme.outline
+    val bottomTarget = when {
+        isRunning -> ConnectedGreenDark
+        connecting -> ConnectingAmberDark
+        else -> colors.surfaceContainerHigh
     }
-    val hint = when {
-        isRunning -> "Your traffic is protected"
-        connecting -> "Finding the fastest server…"
-        else -> "Tap the button to connect"
-    }
-    val buttonLabel = when {
+    val top by animateColorAsState(topTarget, tween(500), label = "buttonTop")
+    val bottom by animateColorAsState(bottomTarget, tween(500), label = "buttonBottom")
+    val content by animateColorAsState(
+        if (isRunning || connecting) Color.White else colors.onSurface,
+        tween(500),
+        label = "buttonContent"
+    )
+    val glow by animateColorAsState(
+        when {
+            isRunning -> ConnectedGreen
+            connecting -> ConnectingAmber
+            else -> Color.Transparent
+        },
+        tween(500),
+        label = "buttonGlow"
+    )
+
+    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
+        label = "pulsePhase"
+    )
+
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(if (pressed) 0.95f else 1f, label = "pressScale")
+
+    val label = when {
         isRunning -> "CONNECTED"
         connecting -> "CONNECTING"
         else -> "CONNECT"
     }
-    val buttonHint = when {
+    val hint = when {
         isRunning -> "Tap to disconnect"
         connecting -> "Tap to cancel"
         else -> null
     }
-    val buttonColor = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer
-    val buttonTextColor = if (isRunning) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
+    val reach = 28.dp
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Box(
+        modifier = Modifier.size(buttonSize + reach * 2),
+        contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(statusColor)
+        Canvas(Modifier.matchParentSize()) {
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val radius = buttonSize.toPx() / 2f
+            val reachPx = reach.toPx()
+
+            if (glow.alpha > 0f) {
+                val breath = if (isRunning) 0.30f + 0.10f * sin(2.0 * PI * pulse).toFloat() else 0.35f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glow.copy(alpha = breath), Color.Transparent),
+                        center = center,
+                        radius = radius + reachPx,
+                    ),
+                    radius = radius + reachPx,
+                    center = center,
                 )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            }
+            if (connecting) {
+                for (i in 0..1) {
+                    val phase = (pulse + i * 0.5f) % 1f
+                    drawCircle(
+                        color = ConnectingAmber.copy(alpha = (1f - phase) * 0.55f),
+                        radius = radius + phase * reachPx,
+                        center = center,
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                }
             }
         }
 
         Box(
-            modifier = Modifier.size(228.dp),
+            modifier = Modifier
+                .size(buttonSize)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .shadow(if (isRunning) 14.dp else 4.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(top, bottom)))
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(196.dp)
-                    .clip(CircleShape)
-                    .background(buttonColor)
-                    .clickable(onClick = onMainButtonClick)
-                    .semantics { contentDescription = buttonLabel },
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = label,
+                    color = content,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (hint != null) {
+                    Spacer(Modifier.height(3.dp))
                     Text(
-                        text = buttonLabel,
-                        color = buttonTextColor,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        text = hint,
+                        color = content.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelMedium,
                     )
-                    if (buttonHint != null) {
-                        Spacer(Modifier.size(4.dp))
-                        Text(
-                            text = buttonHint,
-                            color = buttonTextColor,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
                 }
             }
-            if (connecting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(224.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 3.dp,
-                )
-            }
-        }
-
-        Text(
-            text = hint,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-
-        healthyState.notice?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.tertiary,
-                textAlign = TextAlign.Center,
-            )
-        }
-        errorText(healthyState.error)?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }
 
-/** Status of the Healthy group and the small start/stop control of the update process. */
+/** The current server and its delay; tapping it opens the server picker. */
 @Composable
-private fun HealthyCard(
-    state: HealthyState,
-    running: Boolean,
-    onMaintenanceClick: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.widthIn(max = 320.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SectionLabel("HEALTHY SERVERS")
+            Text(
+                text = name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (delayMillis != null) {
                 Text(
-                    text = "${state.poolCount} / ${HealthyConnect.POOL_SIZE}",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = "$delayMillis ms",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
                 )
             }
-
             Text(
-                text = processText(state),
+                text = "▾",
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            if (running) {
-                if (state.stage == HealthyStage.TESTING_SERVERS && state.totalCount > 0) {
-                    LinearProgressIndicator(
-                        progress = { (state.testedCount.toFloat() / state.totalCount).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = lastUpdateText(state.lastRefreshAt),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onMaintenanceClick) {
-                    Text(if (running) "Stop" else "Update & test")
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+private fun tileColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+
+@Composable
+private fun tileBorder() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+/** Healthy group status, with the small start/stop control of the update process. */
+@Composable
+private fun HealthyTile(
+    state: HealthyState,
+    running: Boolean,
+    onMaintenanceClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        colors = tileColors(),
+        border = tileBorder(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            TileLabel("HEALTHY")
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = "${state.poolCount}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = " / ${HealthyConnect.POOL_SIZE}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+            Text(
+                text = statusShort(state),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (running) {
+                val progress = if (state.stage == HealthyStage.TESTING_SERVERS && state.totalCount > 0) {
+                    (state.testedCount.toFloat() / state.totalCount).coerceIn(0f, 1f)
+                } else {
+                    null
+                }
+                if (progress != null) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+            TextButton(
+                onClick = onMaintenanceClick,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                modifier = Modifier.height(32.dp),
+            ) {
+                Text(
+                    text = if (running) "Stop" else "Update & test",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+/** Live speed and the totals of the current session. */
+@Composable
+private fun SpeedTile(stats: TrafficStatsUiState, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        colors = tileColors(),
+        border = tileBorder(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            TileLabel("SPEED")
+            Text(
+                text = "↓ ${stats.downloadBytesPerSecond.toSpeedString()}",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Text(
+                text = "↑ ${stats.uploadBytesPerSecond.toSpeedString()}",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.tertiary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "Total ↓ ${formatTrafficBytes(stats.downloadedBytes)}  ↑ ${formatTrafficBytes(stats.uploadedBytes)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TileLabel(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = FontWeight.Bold,
+        letterSpacing = MaterialTheme.typography.labelSmall.letterSpacing,
     )
 }
 
-private fun processText(state: HealthyState): String = when (state.stage) {
+private fun statusShort(state: HealthyState): String = when (state.stage) {
     HealthyStage.UPDATING_SUBSCRIPTIONS -> "Updating subscriptions…"
-    HealthyStage.TESTING_HEALTHY -> "Testing Healthy servers…"
-    HealthyStage.TESTING_SERVERS -> "Testing servers: ${state.testedCount} of ${state.totalCount}"
-    HealthyStage.DONE -> "Healthy group is up to date"
-    HealthyStage.FAILED -> "Finished, but no working server was found"
-    HealthyStage.STOPPED -> "Stopped. Servers found so far were kept"
+    HealthyStage.TESTING_HEALTHY -> "Testing Healthy…"
+    HealthyStage.TESTING_SERVERS -> "Testing ${state.testedCount}/${state.totalCount}"
+    HealthyStage.DONE -> lastUpdateText(state.lastRefreshAt)
+    HealthyStage.FAILED -> "No working server"
+    HealthyStage.STOPPED -> "Stopped"
     HealthyStage.IDLE ->
-        if (state.lastRefreshAt > 0L) "Healthy group is ready"
-        else "Not built yet. Connect once or tap Update & test"
+        if (state.lastRefreshAt > 0L) lastUpdateText(state.lastRefreshAt) else "Not built yet"
 }
 
 private fun lastUpdateText(lastRefreshAt: Long): String {
@@ -533,31 +622,9 @@ private fun lastUpdateText(lastRefreshAt: Long): String {
 private fun errorText(error: String?): String? = when (error) {
     null -> null
     HealthyConnect.ERROR_NO_SERVER -> "No working server found yet"
-    HealthyConnect.ERROR_NO_HEALTHY -> "No working server was found; the Healthy group was left unchanged"
-    HealthyConnect.ERROR_NEEDS_UI -> "Open the app and allow the VPN permission to connect"
+    HealthyConnect.ERROR_NO_HEALTHY -> "No working server found; Healthy was left unchanged"
+    HealthyConnect.ERROR_NEEDS_UI -> "Open the app and allow the VPN permission"
     else -> error
-}
-
-@Composable
-private fun TrafficMetric(
-    title: String,
-    value: String,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall,
-            color = accent,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
 }
 
 private fun formatTrafficBytes(bytes: Long): String {
