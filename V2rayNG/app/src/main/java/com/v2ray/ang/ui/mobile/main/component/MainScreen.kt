@@ -14,6 +14,8 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,8 +67,6 @@ fun MainScreen(
     val refreshTick by HealthyConnect.refreshTick.collectAsStateWithLifecycle()
     val selectionTick by HealthyConnect.selectionTick.collectAsStateWithLifecycle()
     val trafficStats by TrafficStatsUiStateStore.trafficStats.collectAsStateWithLifecycle()
-    val healthyServers by mainViewModel.serversForGroup(HealthyConnect.HEALTHY_GROUP_ID)
-        .collectAsStateWithLifecycle()
 
     val isDarkTheme = LocalDarkTheme.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -91,6 +91,15 @@ fun MainScreen(
         }
     }
 
+    // Leaves the server list for the home screen (also used by the system Back button).
+    val goHome: () -> Unit = {
+        if (showSearch) {
+            onAction(MainAction.Search(""))
+            showSearch = false
+        }
+        showHome = true
+    }
+
     // The Healthy flow changed groups or the selection outside of this screen's own actions.
     LaunchedEffect(refreshTick) {
         if (refreshTick > 0) onAction(MainAction.RefreshGroups)
@@ -99,14 +108,7 @@ fun MainScreen(
         if (selectionTick > 0) mainViewModel.refreshSelectedGuid()
     }
 
-    // From the server list, Back returns to the home screen instead of leaving the app.
-    BackHandler(enabled = !showHome) {
-        if (showSearch) {
-            onAction(MainAction.Search(""))
-            showSearch = false
-        }
-        showHome = true
-    }
+    BackHandler(enabled = !showHome) { goHome() }
 
     val pagerState = rememberPagerState(
         initialPage = 0,
@@ -240,7 +242,6 @@ fun MainScreen(
                     healthyState = healthyState,
                     trafficStats = trafficStats,
                     server = homeServer,
-                    healthyServers = healthyServers,
                     selectedGuid = selectedGuid,
                     onMainButtonClick = { HealthyConnect.onMainButton(isRunning) },
                     onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
@@ -261,6 +262,8 @@ fun MainScreen(
                                     end = innerPadding.calculateEndPadding(layoutDirection)
                                 )
                         ) {
+                            TextButton(onClick = goHome) { Text("← HOME") }
+
                             if (groups.size > 1) {
                                 GroupTabBar(
                                     groups = groups,

@@ -46,7 +46,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.TrafficStatsUiState
-import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.extension.toSpeedString
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.healthy.HealthyConnect
@@ -57,6 +56,13 @@ import com.v2ray.ang.healthy.HealthyState
 data class HomeServerInfo(
     val remarks: String,
     val address: String,
+    val delayMillis: Long,
+)
+
+/** A Healthy server offered by the "change server" dialog. */
+data class HomePickItem(
+    val guid: String,
+    val remarks: String,
     val delayMillis: Long,
 )
 
@@ -74,6 +80,21 @@ fun loadHomeServerInfo(guid: String?): HomeServerInfo? {
         delayMillis = delay,
     )
 }
+
+/**
+ * The fastest tested servers of the Healthy group, read from storage (not from the list cache of
+ * the server screens) so the dialog always shows the latest stored speeds.
+ */
+fun loadHealthyTop(limit: Int): List<HomePickItem> =
+    MmkvManager.decodeServerList(HealthyConnect.HEALTHY_GROUP_ID)
+        .mapNotNull { guid ->
+            val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+            if (delay <= 0L) return@mapNotNull null
+            val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+            HomePickItem(guid, profile.remarks, delay)
+        }
+        .sortedBy { it.delayMillis }
+        .take(limit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,7 +124,6 @@ fun HomeScreen(
     healthyState: HealthyState,
     trafficStats: TrafficStatsUiState,
     server: HomeServerInfo?,
-    healthyServers: List<ServersCache>,
     selectedGuid: String?,
     onMainButtonClick: () -> Unit,
     onSelectServer: (String) -> Unit,
@@ -134,6 +154,10 @@ fun HomeScreen(
     val maintenanceRunning = healthyState.stage == HealthyStage.UPDATING_SUBSCRIPTIONS ||
             healthyState.stage == HealthyStage.TESTING_HEALTHY ||
             healthyState.stage == HealthyStage.TESTING_SERVERS
+
+    // Live delay of the connected server wins over the stored test result.
+    val shownDelay = healthyState.liveDelayMillis.takeIf { isRunning && it > 0L }
+        ?: server?.delayMillis?.takeIf { it > 0L }
 
     Column(
         modifier = modifier
@@ -233,7 +257,7 @@ fun HomeScreen(
                         )
                         Spacer(Modifier.size(12.dp))
                         Text(
-                            text = server?.delayMillis?.takeIf { it > 0L }?.let { "$it ms" } ?: "— ms",
+                            text = shownDelay?.let { "$it ms" } ?: "— ms",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
@@ -294,19 +318,16 @@ fun HomeScreen(
     }
 
     if (showServerPicker) {
-        val topServers = remember(healthyServers) {
-            healthyServers.asSequence()
-                .filter { it.testDelayMillis > 0L }
-                .sortedBy { it.testDelayMillis }
-                .take(5)
-                .toList()
+        // Read when the dialog opens and whenever the test progress changes.
+        val topServers = remember(healthyState.testedCount, healthyState.poolCount, selectedGuid) {
+            loadHealthyTop(5)
         }
         AlertDialog(
             onDismissRequest = { showServerPicker = false },
             title = { Text("Choose a server") },
             text = {
                 if (topServers.isEmpty()) {
-                    Text("The Healthy group is empty. Press CONNECT once to build it.")
+                    Text("The Healthy group has no tested server yet. Press CONNECT once to build it.")
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         topServers.forEachIndexed { index, item ->
@@ -330,13 +351,13 @@ fun HomeScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "${index + 1}. ${item.profile.remarks.ifBlank { "Server" }}",
+                                        text = "${index + 1}. ${item.remarks.ifBlank { "Server" }}",
                                         modifier = Modifier.weight(1f),
                                         maxLines = 1,
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                     Text(
-                                        text = "${item.testDelayMillis} ms",
+                                        text = "${item.delayMillis} ms",
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -370,7 +391,7 @@ private fun BackgroundStatus(state: HealthyState, maintenanceRunning: Boolean) {
         HealthyConnect.ERROR_NEEDS_UI -> "Allow the VPN permission to connect"
         else -> state.error
     }
-    if (line == null && error == null && state.poolCount == 0) return
+    if (line == null && error == null && state.poolCount == 0 && state.notice == null) return
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -394,6 +415,14 @@ private fun BackgroundStatus(state: HealthyState, maintenanceRunning: Boolean) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
+            )
+        }
+        if (state.notice != null) {
+            Text(
+                text = state.notice,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.tertiary,
+                textAlign = TextAlign.Center,
             )
         }
         if (error != null) {
