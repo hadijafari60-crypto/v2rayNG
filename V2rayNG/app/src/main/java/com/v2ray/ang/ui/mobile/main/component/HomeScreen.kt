@@ -176,10 +176,10 @@ fun HomeScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .padding(horizontal = 18.dp, vertical = 10.dp)
     ) {
         // The button shrinks on short screens so nothing ever needs scrolling.
-        val buttonSize = (maxHeight * 0.34f).coerceIn(130.dp, 200.dp)
+        val buttonSize = (maxHeight * 0.30f).coerceIn(116.dp, 176.dp)
 
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -198,7 +198,7 @@ fun HomeScreen(
                     buttonSize = buttonSize,
                     onClick = onMainButtonClick,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(2.dp))
                 ServerPill(
                     name = server?.remarks?.ifBlank { "Server" } ?: "Choose a server",
                     delayMillis = shownDelay,
@@ -423,48 +423,67 @@ private fun ConnectButton(
     }
 }
 
-/** The current server and its delay; tapping it opens the server picker. */
+/** Server summary card; tapping it keeps the existing server-picker behavior. */
 @Composable
 private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
-    Surface(
+    Card(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.widthIn(max = 320.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 360.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (delayMillis != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(42.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("⌁", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.headlineSmall)
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "$delayMillis ms",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    "CURRENT SERVER",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold,
                 )
+                Text(
+                    name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = "▾",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (delayMillis != null) {
+                    Text(
+                        "${delayMillis} ms",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text("PING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text("Select", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Text("›", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 /**
- * The status line of the Healthy process under the connect area: what is happening, an animated
- * progress line while it runs, and the Stop / Update & test control.
+ * Healthy pool status card. The same progress and maintenance callbacks are retained.
  */
 @Composable
 private fun ProcessStrip(
@@ -472,85 +491,127 @@ private fun ProcessStrip(
     running: Boolean,
     onMaintenanceClick: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = 360.dp),
+    Card(
+        modifier = Modifier.fillMaxWidth().widthIn(max = 360.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "Healthy ${state.poolCount}/${HealthyConnect.POOL_SIZE} · ${statusShort(state)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                onClick = onMaintenanceClick,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.height(32.dp),
-            ) {
-                Text(
-                    text = if (running) "Stop" else "Update & test",
-                    style = MaterialTheme.typography.labelLarge,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = when {
+                        state.stage == HealthyStage.FAILED -> MaterialTheme.colorScheme.errorContainer
+                        running -> MaterialTheme.colorScheme.tertiaryContainer
+                        else -> MaterialTheme.colorScheme.primaryContainer
+                    },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            "♥",
+                            color = when {
+                                state.stage == HealthyStage.FAILED -> MaterialTheme.colorScheme.onErrorContainer
+                                running -> MaterialTheme.colorScheme.onTertiaryContainer
+                                else -> MaterialTheme.colorScheme.onPrimaryContainer
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text("HEALTHY POOL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${state.poolCount} / ${HealthyConnect.POOL_SIZE} servers",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                TextButton(
+                    onClick = onMaintenanceClick,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(if (running) "Stop" else "Update & test", fontWeight = FontWeight.SemiBold)
+                }
             }
-        }
-        // Fixed height so the layout does not jump when the line appears.
-        Box(modifier = Modifier.fillMaxWidth().height(4.dp)) {
             if (running) {
                 val progress = if (state.stage == HealthyStage.TESTING_SERVERS && state.totalCount > 0) {
                     (state.testedCount.toFloat() / state.totalCount).coerceIn(0f, 1f)
-                } else {
-                    null
-                }
+                } else null
                 if (progress != null) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+            } else {
+                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    val fraction = (state.poolCount.toFloat() / HealthyConnect.POOL_SIZE).coerceIn(0f, 1f)
+                    Box(Modifier.fillMaxWidth(fraction).height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    statusShort(state),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (state.stage == HealthyStage.FAILED) {
+                    Text("Needs attention", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
 }
 
-/** One framed rectangle: speeds on top, session totals below, cells separated by lines. */
+/** Compact 2×2 traffic dashboard with stronger hierarchy for live speeds. */
 @Composable
 private fun StatsPanel(stats: TrafficStatsUiState, modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column {
-            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                StatCell("↓ DOWNLOAD SPEED", stats.downloadBytesPerSecond.toSpeedString(), primary, Modifier.weight(1f))
-                VerticalDivider()
-                StatCell("↑ UPLOAD SPEED", stats.uploadBytesPerSecond.toSpeedString(), tertiary, Modifier.weight(1f))
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCell("↓  DOWNLOAD", stats.downloadBytesPerSecond.toSpeedString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f), true)
+                StatCell("↑  UPLOAD", stats.uploadBytesPerSecond.toSpeedString(), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f), true)
             }
-            HorizontalDivider()
-            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                StatCell("↓ DOWNLOADED", formatTrafficBytes(stats.downloadedBytes), primary, Modifier.weight(1f))
-                VerticalDivider()
-                StatCell("↑ UPLOADED", formatTrafficBytes(stats.uploadedBytes), tertiary, Modifier.weight(1f))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCell("↓  RECEIVED", formatTrafficBytes(stats.downloadedBytes), MaterialTheme.colorScheme.primary, Modifier.weight(1f), false)
+                StatCell("↑  SENT", formatTrafficBytes(stats.uploadedBytes), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f), false)
             }
         }
     }
 }
 
 @Composable
-private fun StatCell(title: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+private fun StatCell(
+    title: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    emphasize: Boolean,
+) {
     Column(
-        modifier = modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 12.dp, vertical = if (emphasize) 13.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = title,
@@ -561,9 +622,10 @@ private fun StatCell(title: String, value: String, accent: Color, modifier: Modi
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
+            style = if (emphasize) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
