@@ -143,9 +143,8 @@ fun HomeTopBar(
 }
 
 /**
- * Home: the Connect button (its colour, glow and label carry the connection state), the current
- * server as a tappable pill, the status line of the Healthy process with its start/stop control,
- * and a framed panel with the speeds and totals at the bottom.
+ * Home dashboard. Existing connection, traffic, Healthy maintenance and server-picker callbacks
+ * are intentionally preserved; this change is visual only.
  */
 @Composable
 fun HomeScreen(
@@ -163,63 +162,44 @@ fun HomeScreen(
     val maintenanceRunning = healthyState.stage == HealthyStage.UPDATING_SUBSCRIPTIONS ||
             healthyState.stage == HealthyStage.TESTING_HEALTHY ||
             healthyState.stage == HealthyStage.TESTING_SERVERS
-
-    // Live delay of the connected server wins over the stored test result.
     val shownDelay = healthyState.liveDelayMillis.takeIf { isRunning && it > 0L }
         ?: server?.delayMillis?.takeIf { it > 0L }
-
     val message = healthyState.notice ?: errorText(healthyState.error)
     val messageIsError = healthyState.notice == null && healthyState.error != null
-
     var showServerPicker by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 10.dp)
+        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
-        // Keep the dashboard at the top and the server selector at the bottom.
-        // The larger Connect control remains responsive on short displays.
-        val buttonSize = (maxHeight * 0.36f).coerceIn(158.dp, 214.dp)
+        val buttonSize = (maxHeight * 0.31f).coerceIn(154.dp, 194.dp)
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            HomeHeader(isRunning, connecting)
+            Spacer(Modifier.height(16.dp))
+            StatsPanel(trafficStats, Modifier.fillMaxWidth())
 
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            StatsPanel(
-                stats = trafficStats,
-                modifier = Modifier.fillMaxWidth(),
+            Spacer(Modifier.weight(0.55f))
+            Text(
+                "VPN CONNECTION",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold,
             )
-
-            Spacer(Modifier.height(14.dp))
-            Spacer(Modifier.weight(0.7f))
-
-            ConnectButton(
-                isRunning = isRunning,
-                connecting = connecting,
-                buttonSize = buttonSize,
-                onClick = onMainButtonClick,
-            )
-
-            Spacer(Modifier.height(8.dp))
-            ProcessStrip(
-                state = healthyState,
-                running = maintenanceRunning,
-                onMaintenanceClick = onMaintenanceClick,
-            )
+            Spacer(Modifier.height(2.dp))
+            ConnectButton(isRunning, connecting, buttonSize, onMainButtonClick)
+            ProcessStrip(healthyState, maintenanceRunning, onMaintenanceClick)
             if (message != null) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 Text(
-                    text = message,
+                    message,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                    color = if (messageIsError) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.tertiary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            Spacer(Modifier.weight(0.8f))
+            Spacer(Modifier.weight(0.55f))
             ServerPill(
                 name = server?.remarks?.ifBlank { "Server" } ?: "Choose a server",
                 delayMillis = shownDelay,
@@ -286,15 +266,53 @@ fun HomeScreen(
     }
 }
 
-private val ConnectedBlue = Color(0xFF2F7BF5)
-private val ConnectedBlueDark = Color(0xFF1B54C4)
-private val ConnectingAmber = Color(0xFFE5A400)
-private val ConnectingAmberDark = Color(0xFFC08400)
+private val HealthyTeal = Color(0xFF22C7A2)
+private val HealthyTealDeep = Color(0xFF10977D)
+private val ConnectingAmber = Color(0xFFE6A23C)
+private val ConnectingAmberDeep = Color(0xFFC17A1A)
 
-/**
- * The Connect button. The state is shown by colour (grey, amber, blue), a soft halo, rings that
- * pulse while connecting, a slow breathing glow while connected, and a small press effect.
- */
+@Composable
+private fun HomeHeader(isRunning: Boolean, connecting: Boolean) {
+    val status = when {
+        isRunning -> "CONNECTED"
+        connecting -> "CONNECTING"
+        else -> "READY"
+    }
+    val statusColor = when {
+        isRunning -> HealthyTeal
+        connecting -> ConnectingAmber
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        Modifier.fillMaxWidth().widthIn(max = 420.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text("HEALTHY", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+            Text(
+                "SECURE CONNECTION",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = statusColor.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.25f)),
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor))
+                Text(status, style = MaterialTheme.typography.labelSmall, color = statusColor, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ConnectButton(
     isRunning: Boolean,
@@ -304,43 +322,40 @@ private fun ConnectButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val topTarget = when {
-        isRunning -> ConnectedBlue
+        isRunning -> HealthyTeal
         connecting -> ConnectingAmber
         else -> colors.surfaceContainerHighest
     }
     val bottomTarget = when {
-        isRunning -> ConnectedBlueDark
-        connecting -> ConnectingAmberDark
+        isRunning -> HealthyTealDeep
+        connecting -> ConnectingAmberDeep
         else -> colors.surfaceContainerHigh
     }
-    val top by animateColorAsState(topTarget, tween(500), label = "buttonTop")
-    val bottom by animateColorAsState(bottomTarget, tween(500), label = "buttonBottom")
+    val top by animateColorAsState(topTarget, tween(450), label = "buttonTop")
+    val bottom by animateColorAsState(bottomTarget, tween(450), label = "buttonBottom")
     val content by animateColorAsState(
         if (isRunning || connecting) Color.White else colors.onSurface,
-        tween(500),
-        label = "buttonContent"
+        tween(450),
+        label = "buttonContent",
     )
     val glow by animateColorAsState(
         when {
-            isRunning -> ConnectedBlue
+            isRunning -> HealthyTeal
             connecting -> ConnectingAmber
             else -> Color.Transparent
         },
-        tween(500),
-        label = "buttonGlow"
+        tween(450),
+        label = "buttonGlow",
     )
-
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+    val pulse by rememberInfiniteTransition(label = "connectionPulse").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
-        label = "pulsePhase"
+        label = "pulsePhase",
     )
-
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(if (pressed) 0.95f else 1f, label = "pressScale")
-
+    val pressScale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "pressScale")
     val label = when {
         isRunning -> "CONNECTED"
         connecting -> "CONNECTING"
@@ -349,21 +364,23 @@ private fun ConnectButton(
     val hint = when {
         isRunning -> "Tap to disconnect"
         connecting -> "Tap to cancel"
-        else -> null
+        else -> "Tap to connect"
     }
-    val reach = 28.dp
+    val reach = 25.dp
 
-    Box(
-        modifier = Modifier.size(buttonSize + reach * 2),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(Modifier.size(buttonSize + reach * 2), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val center = Offset(size.width / 2f, size.height / 2f)
             val radius = buttonSize.toPx() / 2f
             val reachPx = reach.toPx()
-
+            drawCircle(
+                color = colors.outlineVariant.copy(alpha = 0.35f),
+                radius = radius + 8.dp.toPx(),
+                center = center,
+                style = Stroke(width = 1.dp.toPx()),
+            )
             if (glow.alpha > 0f) {
-                val breath = if (isRunning) 0.30f + 0.10f * sin(2.0 * PI * pulse).toFloat() else 0.35f
+                val breath = if (isRunning) 0.22f + 0.10f * sin(2.0 * PI * pulse).toFloat() else 0.28f
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(glow.copy(alpha = breath), Color.Transparent),
@@ -378,7 +395,7 @@ private fun ConnectButton(
                 for (i in 0..1) {
                     val phase = (pulse + i * 0.5f) % 1f
                     drawCircle(
-                        color = ConnectingAmber.copy(alpha = (1f - phase) * 0.55f),
+                        color = ConnectingAmber.copy(alpha = (1f - phase) * 0.5f),
                         radius = radius + phase * reachPx,
                         center = center,
                         style = Stroke(width = 2.dp.toPx()),
@@ -386,15 +403,11 @@ private fun ConnectButton(
                 }
             }
         }
-
         Box(
-            modifier = Modifier
+            Modifier
                 .size(buttonSize)
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
-                .shadow(if (isRunning) 14.dp else 4.dp, CircleShape)
+                .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+                .shadow(if (isRunning) 18.dp else 8.dp, CircleShape)
                 .clip(CircleShape)
                 .background(Brush.verticalGradient(listOf(top, bottom)))
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -402,54 +415,60 @@ private fun ConnectButton(
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = label,
-                    color = content,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                if (hint != null) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = hint,
-                        color = content.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
+                Text("⏻", color = content, style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.height(2.dp))
+                Text(label, color = content, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                Text(hint, color = content.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall)
             }
         }
     }
 }
 
-/** Minimal current-server selector; tapping preserves the existing picker behavior. */
 @Composable
 private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("◉", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("CURRENT SERVER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)) {
+                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                    Text("◈", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    "CURRENT SERVER",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (delayMillis != null) {
-                Text("${delayMillis} ms", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("\${delayMillis} ms", style = MaterialTheme.typography.titleSmall, color = HealthyTealDeep, fontWeight = FontWeight.Bold)
+                    Text("PING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** A quiet single-line Healthy status row with progress shown only while work is running. */
 @Composable
 private fun ProcessStrip(
     state: HealthyState,
@@ -457,26 +476,35 @@ private fun ProcessStrip(
     onMaintenanceClick: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+        Modifier.fillMaxWidth().widthIn(max = 420.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Surface(
+                shape = CircleShape,
+                color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+                else HealthyTeal.copy(alpha = 0.13f),
+            ) {
+                Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "♥",
+                        color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error else HealthyTealDeep,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
             Text(
-                text = "♥",
-                color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.titleMedium,
+                "\${state.poolCount}/" + HealthyConnect.POOL_SIZE,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
             )
+            Text("HEALTHY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
             Text(
-                text = "${state.poolCount}/${HealthyConnect.POOL_SIZE} Healthy",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = statusShort(state),
+                statusShort(state),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -485,7 +513,7 @@ private fun ProcessStrip(
             )
             TextButton(
                 onClick = onMaintenanceClick,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
             ) {
                 Text(if (running) "Stop" else "Test", fontWeight = FontWeight.SemiBold)
             }
@@ -503,35 +531,87 @@ private fun ProcessStrip(
     }
 }
 
-/** Minimal traffic dashboard: live speeds first, traffic totals as quiet secondary values. */
 @Composable
 private fun StatsPanel(stats: TrafficStatsUiState, modifier: Modifier = Modifier) {
-    Column(
+    Surface(
         modifier = modifier.widthIn(max = 420.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("↓ DOWNLOAD", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Text(stats.downloadBytesPerSecond.toSpeedString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("NETWORK TRAFFIC", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                Text("CURRENT SESSION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
             }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("↑ UPLOAD", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                Text(stats.uploadBytesPerSecond.toSpeedString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TrafficMetric(
+                    title = "DOWNLOAD",
+                    speed = stats.downloadBytesPerSecond.toSpeedString(),
+                    accent = HealthyTealDeep,
+                    symbol = "↓",
+                    modifier = Modifier.weight(1f),
+                )
+                VerticalDivider(Modifier.height(48.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                TrafficMetric(
+                    title = "UPLOAD",
+                    speed = stats.uploadBytesPerSecond.toSpeedString(),
+                    accent = MaterialTheme.colorScheme.tertiary,
+                    symbol = "↑",
+                    modifier = Modifier.weight(1f),
+                    endAligned = true,
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TrafficTotal("RECEIVED", formatTrafficBytes(stats.downloadedBytes))
+                TrafficTotal("SENT", formatTrafficBytes(stats.uploadedBytes), endAligned = true)
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Received  ${formatTrafficBytes(stats.downloadedBytes)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Sent  ${formatTrafficBytes(stats.uploadedBytes)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun TrafficMetric(
+    title: String,
+    speed: String,
+    accent: Color,
+    symbol: String,
+    modifier: Modifier = Modifier,
+    endAligned: Boolean = false,
+) {
+    Column(
+        modifier.padding(horizontal = 4.dp),
+        horizontalAlignment = if (endAligned) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(symbol, color = accent, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        Text(speed, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun TrafficTotal(label: String, value: String, endAligned: Boolean = false) {
+    Column(
+        horizontalAlignment = if (endAligned) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 
