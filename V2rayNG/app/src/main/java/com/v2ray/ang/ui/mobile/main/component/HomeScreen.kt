@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -142,8 +143,9 @@ fun HomeTopBar(
 }
 
 /**
- * One-screen home: a single big Connect button (its colour, glow and label carry the connection
- * state), the current server as a tappable pill, and two compact tiles at the bottom.
+ * Home: the Connect button (its colour, glow and label carry the connection state), the current
+ * server as a tappable pill, the status line of the Healthy process with its start/stop control,
+ * and a framed panel with the speeds and totals at the bottom.
  */
 @Composable
 fun HomeScreen(
@@ -177,7 +179,7 @@ fun HomeScreen(
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         // The button shrinks on short screens so nothing ever needs scrolling.
-        val buttonSize = (maxHeight * 0.38f).coerceIn(140.dp, 200.dp)
+        val buttonSize = (maxHeight * 0.34f).coerceIn(130.dp, 200.dp)
 
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -196,14 +198,20 @@ fun HomeScreen(
                     buttonSize = buttonSize,
                     onClick = onMainButtonClick,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 ServerPill(
                     name = server?.remarks?.ifBlank { "Server" } ?: "Choose a server",
                     delayMillis = shownDelay,
                     onClick = { showServerPicker = true },
                 )
+                Spacer(Modifier.height(10.dp))
+                ProcessStrip(
+                    state = healthyState,
+                    running = maintenanceRunning,
+                    onMaintenanceClick = onMaintenanceClick,
+                )
                 if (message != null) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = message,
                         style = MaterialTheme.typography.labelMedium,
@@ -215,27 +223,10 @@ fun HomeScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                HealthyTile(
-                    state = healthyState,
-                    running = maintenanceRunning,
-                    onMaintenanceClick = onMaintenanceClick,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-                SpeedTile(
-                    stats = trafficStats,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-            }
+            StatsPanel(
+                stats = trafficStats,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 
@@ -297,13 +288,13 @@ fun HomeScreen(
     }
 }
 
-private val ConnectedGreen = Color(0xFF2E9F5B)
-private val ConnectedGreenDark = Color(0xFF1B7A43)
+private val ConnectedBlue = Color(0xFF2F7BF5)
+private val ConnectedBlueDark = Color(0xFF1B54C4)
 private val ConnectingAmber = Color(0xFFE5A400)
 private val ConnectingAmberDark = Color(0xFFC08400)
 
 /**
- * The Connect button. The state is shown by colour (grey, amber, green), a soft halo, rings that
+ * The Connect button. The state is shown by colour (grey, amber, blue), a soft halo, rings that
  * pulse while connecting, a slow breathing glow while connected, and a small press effect.
  */
 @Composable
@@ -315,12 +306,12 @@ private fun ConnectButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val topTarget = when {
-        isRunning -> ConnectedGreen
+        isRunning -> ConnectedBlue
         connecting -> ConnectingAmber
         else -> colors.surfaceContainerHighest
     }
     val bottomTarget = when {
-        isRunning -> ConnectedGreenDark
+        isRunning -> ConnectedBlueDark
         connecting -> ConnectingAmberDark
         else -> colors.surfaceContainerHigh
     }
@@ -333,7 +324,7 @@ private fun ConnectButton(
     )
     val glow by animateColorAsState(
         when {
-            isRunning -> ConnectedGreen
+            isRunning -> ConnectedBlue
             connecting -> ConnectingAmber
             else -> Color.Transparent
         },
@@ -471,54 +462,47 @@ private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The status line of the Healthy process under the connect area: what is happening, an animated
+ * progress line while it runs, and the Stop / Update & test control.
+ */
 @Composable
-private fun tileColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-
-@Composable
-private fun tileBorder() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-/** Healthy group status, with the small start/stop control of the update process. */
-@Composable
-private fun HealthyTile(
+private fun ProcessStrip(
     state: HealthyState,
     running: Boolean,
     onMaintenanceClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        colors = tileColors(),
-        border = tileBorder(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 360.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            TileLabel("HEALTHY")
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = "${state.poolCount}",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = " / ${HealthyConnect.POOL_SIZE}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-            }
             Text(
-                text = statusShort(state),
-                style = MaterialTheme.typography.labelMedium,
+                text = "Healthy ${state.poolCount}/${HealthyConnect.POOL_SIZE} · ${statusShort(state)}",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            TextButton(
+                onClick = onMaintenanceClick,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.height(32.dp),
+            ) {
+                Text(
+                    text = if (running) "Stop" else "Update & test",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+        // Fixed height so the layout does not jump when the line appears.
+        Box(modifier = Modifier.fillMaxWidth().height(4.dp)) {
             if (running) {
                 val progress = if (state.stage == HealthyStage.TESTING_SERVERS && state.totalCount > 0) {
                     (state.testedCount.toFloat() / state.totalCount).coerceIn(0f, 1f)
@@ -531,71 +515,57 @@ private fun HealthyTile(
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
-            TextButton(
-                onClick = onMaintenanceClick,
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                modifier = Modifier.height(32.dp),
-            ) {
-                Text(
-                    text = if (running) "Stop" else "Update & test",
-                    style = MaterialTheme.typography.labelLarge,
-                )
+        }
+    }
+}
+
+/** One framed rectangle: speeds on top, session totals below, cells separated by lines. */
+@Composable
+private fun StatsPanel(stats: TrafficStatsUiState, modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column {
+            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                StatCell("↓ DOWNLOAD SPEED", stats.downloadBytesPerSecond.toSpeedString(), primary, Modifier.weight(1f))
+                VerticalDivider()
+                StatCell("↑ UPLOAD SPEED", stats.uploadBytesPerSecond.toSpeedString(), tertiary, Modifier.weight(1f))
+            }
+            HorizontalDivider()
+            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                StatCell("↓ DOWNLOADED", formatTrafficBytes(stats.downloadedBytes), primary, Modifier.weight(1f))
+                VerticalDivider()
+                StatCell("↑ UPLOADED", formatTrafficBytes(stats.uploadedBytes), tertiary, Modifier.weight(1f))
             }
         }
     }
 }
 
-/** Live speed and the totals of the current session. */
 @Composable
-private fun SpeedTile(stats: TrafficStatsUiState, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        colors = tileColors(),
-        border = tileBorder(),
+private fun StatCell(title: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            TileLabel("SPEED")
-            Text(
-                text = "↓ ${stats.downloadBytesPerSecond.toSpeedString()}",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-            )
-            Text(
-                text = "↑ ${stats.uploadBytesPerSecond.toSpeedString()}",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.tertiary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "Total ↓ ${formatTrafficBytes(stats.downloadedBytes)}  ↑ ${formatTrafficBytes(stats.uploadedBytes)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            color = accent,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
-}
-
-@Composable
-private fun TileLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = MaterialTheme.typography.labelSmall.letterSpacing,
-    )
 }
 
 private fun statusShort(state: HealthyState): String = when (state.stage) {
