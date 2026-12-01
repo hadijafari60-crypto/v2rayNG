@@ -460,7 +460,7 @@ private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
             }
             if (delayMillis != null) {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("\${delayMillis} ms", style = MaterialTheme.typography.titleSmall, color = HealthyTealDeep, fontWeight = FontWeight.Bold)
+                    Text("${delayMillis} ms", style = MaterialTheme.typography.titleSmall, color = HealthyTealDeep, fontWeight = FontWeight.Bold)
                     Text("PING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -498,7 +498,7 @@ private fun ProcessStrip(
                 }
             }
             Text(
-                "\${state.poolCount}/" + HealthyConnect.POOL_SIZE,
+                "${state.poolCount}/" + HealthyConnect.POOL_SIZE,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
             )
