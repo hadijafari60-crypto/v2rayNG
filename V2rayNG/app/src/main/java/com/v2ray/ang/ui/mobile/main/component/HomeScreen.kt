@@ -19,22 +19,18 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,15 +47,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -141,7 +140,7 @@ fun HomeTopBar(
                     "Manager",
                     fontWeight = FontWeight.Normal,
                     style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    color = homePalette().accent
                 )
             }
         },
@@ -156,7 +155,7 @@ fun HomeTopBar(
         },
         actions = {
             TextButton(onClick = onOpenServers) {
-                Text("Servers", fontWeight = FontWeight.SemiBold)
+                Text("Servers", fontWeight = FontWeight.SemiBold, color = homePalette().accent)
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(
@@ -166,9 +165,43 @@ fun HomeTopBar(
     )
 }
 
+/** Accent colours of the home screen, picked for the current light or dark theme. */
+private data class HomePalette(
+    val accent: Color,
+    val accentDeep: Color,
+    val amber: Color,
+    val amberDeep: Color,
+    val onFilled: Color,
+) {
+    val accentSoft: Color get() = accent.copy(alpha = 0.14f)
+}
+
+@Composable
+private fun homePalette(): HomePalette {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return if (dark) {
+        HomePalette(
+            accent = Color(0xFF2DD4B0),
+            accentDeep = Color(0xFF17A98A),
+            amber = Color(0xFFF2B84B),
+            amberDeep = Color(0xFFC98A1C),
+            onFilled = Color(0xFF05241E),
+        )
+    } else {
+        HomePalette(
+            accent = Color(0xFF0B7F68),
+            accentDeep = Color(0xFF075E4D),
+            amber = Color(0xFFB36B00),
+            amberDeep = Color(0xFF8A5200),
+            onFilled = Color.White,
+        )
+    }
+}
+
 /**
- * Home dashboard. Existing connection, traffic, Healthy maintenance and server-picker callbacks
- * are intentionally preserved; this change is visual only.
+ * Home dashboard: one round connect button, then server, traffic and Healthy-pool cards on a
+ * single screen. Connection, traffic, maintenance and server-picker callbacks are unchanged;
+ * this is a visual change only.
  */
 @Composable
 fun HomeScreen(
@@ -182,6 +215,7 @@ fun HomeScreen(
     onSelectServer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = homePalette()
     val connecting = healthyState.selecting && !isRunning
     val maintenanceRunning = healthyState.stage == HealthyStage.UPDATING_SUBSCRIPTIONS ||
             healthyState.stage == HealthyStage.TESTING_HEALTHY ||
@@ -192,33 +226,97 @@ fun HomeScreen(
     val messageIsError = healthyState.notice == null && healthyState.error != null
     var showServerPicker by remember { mutableStateOf(false) }
 
+    val title = when {
+        isRunning -> "Connected"
+        connecting -> "Connecting…"
+        else -> "Disconnected"
+    }
+    val subtitle = when {
+        isRunning -> "Tap the button to disconnect"
+        connecting -> "Finding the fastest server"
+        else -> "Tap to connect to the fastest server"
+    }
+    val titleColor = when {
+        isRunning -> palette.accent
+        connecting -> palette.amber
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .verticalScroll(rememberScrollState()),
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        ConnectionPanel(
-            isRunning = isRunning,
-            connecting = connecting,
-            onClick = onMainButtonClick
-        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            val ringSize = (maxHeight - 96.dp).coerceIn(150.dp, 232.dp)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ConnectButton(
+                    isRunning = isRunning,
+                    connecting = connecting,
+                    ringSize = ringSize,
+                    palette = palette,
+                    onClick = onMainButtonClick
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = titleColor
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
 
-        StatsPanel(
-            stats = trafficStats,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        ServerPill(
+        ServerCard(
             name = server?.remarks?.ifBlank { "Server" } ?: "Choose a server",
             delayMillis = shownDelay,
+            palette = palette,
             onClick = { showServerPicker = true }
         )
 
-        ProcessStrip(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (isRunning) 1f else 0.5f),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TrafficTile(
+                label = "↓ DOWNLOAD",
+                speed = trafficStats.downloadBytesPerSecond.toSpeedString(),
+                total = formatTrafficBytes(trafficStats.downloadedBytes),
+                accent = palette.accent,
+                modifier = Modifier.weight(1f)
+            )
+            TrafficTile(
+                label = "↑ UPLOAD",
+                speed = trafficStats.uploadBytesPerSecond.toSpeedString(),
+                total = formatTrafficBytes(trafficStats.uploadedBytes),
+                accent = palette.amber,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        HealthyCard(
             state = healthyState,
             running = maintenanceRunning,
+            palette = palette,
             onMaintenanceClick = onMaintenanceClick
         )
 
@@ -227,15 +325,13 @@ fun HomeScreen(
                 text = message,
                 style = MaterialTheme.typography.labelMedium,
                 color = if (messageIsError) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.tertiary,
+                else palette.accent,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth()
             )
         }
-
-        Spacer(Modifier.height(8.dp))
     }
 
     if (showServerPicker) {
@@ -266,6 +362,7 @@ fun HomeScreen(
                                 item = item,
                                 index = index,
                                 isSelected = item.guid == selectedGuid,
+                                palette = palette,
                                 onClick = {
                                     showServerPicker = false
                                     onSelectServer(item.guid)
@@ -286,261 +383,31 @@ fun HomeScreen(
     }
 }
 
-
-@Composable
-private fun ConnectionPanel(
-    isRunning: Boolean,
-    connecting: Boolean,
-    onClick: () -> Unit,
-) {
-    val accent = when {
-        isRunning -> HealthyTealDeep
-        connecting -> ConnectingAmberDeep
-        else -> MaterialTheme.colorScheme.primary
-    }
-    val status = when {
-        isRunning -> "VPN is connected"
-        connecting -> "Connecting to VPN…"
-        else -> "VPN is disconnected"
-    }
-    val detail = when {
-        isRunning -> "Your connection is protected"
-        connecting -> "Finding the best available server"
-        else -> "Connect to start a secure session"
-    }
-    val action = when {
-        isRunning -> "DISCONNECT"
-        connecting -> "CONNECTING…"
-        else -> "CONNECT"
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
-        shadowElevation = 2.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        status,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        detail,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = accent.copy(alpha = 0.12f)
-                ) {
-                    Box(
-                        modifier = Modifier.size(52.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            if (isRunning) "✓" else "⏻",
-                            color = accent,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable(onClick = onClick),
-                shape = RoundedCornerShape(18.dp),
-                color = accent
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        action,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ServerPickItem(
-    item: HomePickItem,
-    index: Int,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(
-            1.dp,
-            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                ) {
-                    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            "${index + 1}",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-                Column {
-                    Text(
-                        text = item.remarks.ifBlank { "Server" },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = HealthyTealDeep.copy(alpha = 0.12f)
-            ) {
-                Text(
-                    text = "${item.delayMillis} ms",
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    color = HealthyTealDeep,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-        }
-    }
-}
-
-private val HealthyTeal = Color(0xFF22C7A2)
-private val HealthyTealDeep = Color(0xFF10977D)
-private val ConnectingAmber = Color(0xFFE6A23C)
-private val ConnectingAmberDeep = Color(0xFFC17A1A)
-
-@Composable
-private fun HomeHeader(isRunning: Boolean, connecting: Boolean) {
-    val status = when {
-        isRunning -> "CONNECTED"
-        connecting -> "CONNECTING"
-        else -> "READY"
-    }
-    val statusColor = when {
-        isRunning -> HealthyTeal
-        connecting -> ConnectingAmber
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            "SECURE CONNECTION",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 2.sp
-        )
-        Spacer(Modifier.height(6.dp))
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = statusColor.copy(alpha = 0.1f),
-            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.3f)),
-        ) {
-            Row(
-                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(statusColor)
-                )
-                Text(
-                    status,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = statusColor,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun ConnectButton(
     isRunning: Boolean,
     connecting: Boolean,
-    buttonSize: Dp,
+    ringSize: Dp,
+    palette: HomePalette,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val topTarget = when {
-        isRunning -> HealthyTeal
-        connecting -> ConnectingAmber
+        isRunning -> palette.accent
+        connecting -> palette.amber
         else -> colors.surfaceContainerHighest
     }
     val bottomTarget = when {
-        isRunning -> HealthyTealDeep
-        connecting -> ConnectingAmberDeep
+        isRunning -> palette.accentDeep
+        connecting -> palette.amberDeep
         else -> colors.surfaceContainerHigh
     }
-
-    val top by animateColorAsState(topTarget, tween(450), label = "buttonTop")
-    val bottom by animateColorAsState(bottomTarget, tween(450), label = "buttonBottom")
-    val content by animateColorAsState(
-        if (isRunning || connecting) Color.White else colors.onSurface,
-        tween(450),
-        label = "buttonContent",
+    val top by animateColorAsState(topTarget, tween(400), label = "buttonTop")
+    val bottom by animateColorAsState(bottomTarget, tween(400), label = "buttonBottom")
+    val iconColor by animateColorAsState(
+        if (isRunning || connecting) palette.onFilled else colors.onSurface,
+        tween(400),
+        label = "buttonIcon"
     )
 
     val interaction = remember { MutableInteractionSource() }
@@ -548,126 +415,190 @@ private fun ConnectButton(
     val pressScale by animateFloatAsState(if (pressed) 0.95f else 1f, label = "pressScale")
 
     val label = when {
-        isRunning -> "CONNECTED"
-        connecting -> "CONNECTING"
-        else -> "CONNECT"
+        isRunning -> "Disconnect"
+        connecting -> "Connecting"
+        else -> "Connect"
     }
 
-    // Orbiting rings animation for connecting state
-    val rotation by rememberInfiniteTransition(label = "rotation").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing)),
-        label = "rotationAngle"
-    )
-
-    Box(
-        Modifier.size(buttonSize + 40.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        // Animated orbiting rings
-        Canvas(Modifier.matchParentSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = buttonSize.toPx() / 2f + 15.dp.toPx()
-
-            if (connecting) {
-                drawArc(
-                    color = ConnectingAmber,
-                    startAngle = rotation,
-                    sweepAngle = 120f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - radius, center.y - radius),
-                    size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = ConnectingAmber.copy(alpha = 0.3f),
-                    startAngle = rotation + 180f,
-                    sweepAngle = 60f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - radius, center.y - radius),
-                    size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                )
-            } else if (isRunning) {
-                drawCircle(
-                    color = HealthyTeal.copy(alpha = 0.2f),
-                    radius = radius,
-                    center = center,
-                    style = Stroke(width = 2.dp.toPx())
-                )
-            } else {
-                drawCircle(
-                    color = colors.outlineVariant.copy(alpha = 0.5f),
-                    radius = radius,
-                    center = center,
-                    style = Stroke(
-                        width = 1.dp.toPx(),
-                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
-                    )
-                )
-            }
+    Box(Modifier.size(ringSize), contentAlignment = Alignment.Center) {
+        if (connecting) {
+            SpinnerRing(color = palette.amber, modifier = Modifier.matchParentSize())
+        } else {
+            StaticRing(
+                solid = isRunning,
+                solidColor = palette.accent.copy(alpha = 0.35f),
+                dashColor = colors.outlineVariant,
+                modifier = Modifier.matchParentSize()
+            )
         }
 
-        // Main button
         Box(
             Modifier
-                .size(buttonSize)
+                .size(ringSize * 0.76f)
                 .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-                .shadow(if (isRunning) 20.dp else 10.dp, CircleShape, ambientColor = top, spotColor = top)
+                .shadow(
+                    if (isRunning) 18.dp else 0.dp,
+                    CircleShape,
+                    ambientColor = top,
+                    spotColor = top
+                )
                 .clip(CircleShape)
                 .background(Brush.verticalGradient(listOf(top, bottom)))
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("⏻", color = content, style = MaterialTheme.typography.displaySmall)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    label,
-                    color = content,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
+            PowerIcon(color = iconColor, size = ringSize * 0.27f)
         }
     }
 }
 
 @Composable
-private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
+private fun StaticRing(
+    solid: Boolean,
+    solidColor: Color,
+    dashColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val stroke = 2.dp.toPx()
+        val radius = (size.minDimension - stroke) / 2f
+        if (solid) {
+            drawCircle(solidColor, radius = radius, style = Stroke(width = stroke))
+        } else {
+            drawCircle(
+                dashColor,
+                radius = radius,
+                style = Stroke(
+                    width = stroke,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f))
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpinnerRing(color: Color, modifier: Modifier = Modifier) {
+    val rotation by rememberInfiniteTransition(label = "spin").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing)),
+        label = "spinAngle"
+    )
+    Canvas(modifier) {
+        val stroke = 3.dp.toPx()
+        val radius = (size.minDimension - stroke) / 2f
+        drawCircle(color.copy(alpha = 0.18f), radius = radius, style = Stroke(width = stroke))
+        drawArc(
+            color = color,
+            startAngle = rotation,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+    }
+}
+
+/** Power symbol drawn as a vector so it looks the same on every phone. */
+@Composable
+private fun PowerIcon(color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.width / 24f
+        val w = 2f * s
+        drawLine(
+            color = color,
+            start = Offset(12f * s, 3f * s),
+            end = Offset(12f * s, 12f * s),
+            strokeWidth = w,
+            cap = StrokeCap.Round
+        )
+        drawArc(
+            color = color,
+            startAngle = -50f,
+            sweepAngle = 280f,
+            useCenter = false,
+            topLeft = Offset(4f * s, 4f * s),
+            size = Size(16f * s, 16f * s),
+            style = Stroke(width = w, cap = StrokeCap.Round)
+        )
+    }
+}
+
+/** Simple globe symbol for the server card. */
+@Composable
+private fun GlobeIcon(color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.width / 24f
+        val style = Stroke(width = 2f * s, cap = StrokeCap.Round)
+        drawCircle(color, radius = 9f * s, center = Offset(12f * s, 12f * s), style = style)
+        drawLine(
+            color = color,
+            start = Offset(3f * s, 12f * s),
+            end = Offset(21f * s, 12f * s),
+            strokeWidth = 2f * s,
+            cap = StrokeCap.Round
+        )
+        drawOval(
+            color = color,
+            topLeft = Offset(7.5f * s, 3f * s),
+            size = Size(9f * s, 18f * s),
+            style = style
+        )
+    }
+}
+
+@Composable
+private fun HomeCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        content = content
+    )
+}
+
+@Composable
+private fun ServerCard(
+    name: String,
+    delayMillis: Long?,
+    palette: HomePalette,
+    onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        shadowElevation = 4.dp
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
     ) {
         Row(
-            Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.accentSoft),
+                contentAlignment = Alignment.Center
             ) {
-                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        "◈",
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                }
+                GlobeIcon(color = palette.accent, size = 20.dp)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f)) {
                 Text(
                     "CURRENT SERVER",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
                 )
                 Text(
                     name,
@@ -678,27 +609,18 @@ private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
                 )
             }
             if (delayMillis != null) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = HealthyTealDeep.copy(alpha = 0.12f)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(palette.accentSoft)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            "${delayMillis}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = HealthyTealDeep,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "ms",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HealthyTealDeep.copy(alpha = 0.7f)
-                        )
-                    }
+                    Text(
+                        "$delayMillis ms",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accent,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
             Icon(
@@ -711,17 +633,52 @@ private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ProcessStrip(
+private fun TrafficTile(
+    label: String,
+    speed: String,
+    total: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    HomeCard(modifier = modifier) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = accent,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+            Text(
+                speed,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                "Total $total",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun HealthyCard(
     state: HealthyState,
     running: Boolean,
+    palette: HomePalette,
     onMaintenanceClick: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-    ) {
+    val failed = state.stage == HealthyStage.FAILED
+    val progress = (state.poolCount.toFloat() / HealthyConnect.POOL_SIZE.toFloat()).coerceIn(0f, 1f)
+
+    HomeCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -731,177 +688,118 @@ private fun ProcessStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error.copy(alpha = 0.1f)
-                    else HealthyTeal.copy(alpha = 0.1f)
-                ) {
-                    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            "♥",
-                            color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error else HealthyTealDeep,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-                }
-
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "${state.poolCount}/${HealthyConnect.POOL_SIZE} Healthy",
-                        style = MaterialTheme.typography.titleSmall,
+                        "${state.poolCount} / ${HealthyConnect.POOL_SIZE} Healthy",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         statusShort(state),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error
+                        color = if (failed) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                TextButton(
+                Surface(
                     onClick = onMaintenanceClick,
-                    shape = RoundedCornerShape(20.dp),
-                    colors = ButtonDefaults.textButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                    )
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.accentSoft
                 ) {
-                    Text(
-                        if (running) "Stop" else "Test",
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Box(
+                        Modifier
+                            .defaultMinSize(minWidth = 88.dp, minHeight = 44.dp)
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (running) "Stop" else "Update",
+                            color = palette.accent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
-
-            if (running) {
-                val progress = if (state.stage == HealthyStage.TESTING_SERVERS && state.totalCount > 0) {
-                    (state.testedCount.toFloat() / state.totalCount).coerceIn(0f, 1f)
-                } else null
-
-                if (progress != null) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)),
-                        color = HealthyTeal,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)),
-                        color = HealthyTeal,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    )
-                }
-            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = if (failed) MaterialTheme.colorScheme.error else palette.accent,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
         }
     }
 }
 
 @Composable
-private fun StatsPanel(stats: TrafficStatsUiState, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        TrafficCard(
-            title = "DOWNLOAD",
-            speed = stats.downloadBytesPerSecond.toSpeedString(),
-            total = formatTrafficBytes(stats.downloadedBytes),
-            accent = HealthyTealDeep,
-            symbol = "↓",
-            modifier = Modifier.weight(1f)
-        )
-        TrafficCard(
-            title = "UPLOAD",
-            speed = stats.uploadBytesPerSecond.toSpeedString(),
-            total = formatTrafficBytes(stats.uploadedBytes),
-            accent = MaterialTheme.colorScheme.tertiary,
-            symbol = "↑",
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun TrafficCard(
-    title: String,
-    speed: String,
-    total: String,
-    accent: Color,
-    symbol: String,
-    modifier: Modifier = Modifier
+private fun ServerPickItem(
+    item: HomePickItem,
+    index: Int,
+    isSelected: Boolean,
+    palette: HomePalette,
+    onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-        shadowElevation = 2.dp
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            if (isSelected) palette.accent.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+        )
     ) {
-        Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = accent.copy(alpha = 0.12f)
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(palette.accentSoft),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            symbol,
-                            color = accent,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                    }
+                    Text(
+                        "${index + 1}",
+                        color = palette.accent,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
                 Text(
-                    title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Bold
+                    text = item.remarks.ifBlank { "Server" },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
-
-            Text(
-                speed,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false
-            )
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                thickness = 1.dp
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            Spacer(Modifier.size(8.dp))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(palette.accentSoft)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    "Total:",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    total,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
+                    text = "${item.delayMillis} ms",
+                    color = palette.accent,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium
                 )
             }
         }
