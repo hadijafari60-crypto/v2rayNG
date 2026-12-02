@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,9 +27,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,7 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.TrafficStatsUiState
 import com.v2ray.ang.extension.toSpeedString
@@ -73,8 +74,6 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.healthy.HealthyConnect
 import com.v2ray.ang.healthy.HealthyStage
 import com.v2ray.ang.healthy.HealthyState
-import kotlin.math.PI
-import kotlin.math.sin
 
 /** What the home screen shows about the selected server. */
 data class HomeServerInfo(
@@ -127,18 +126,40 @@ fun HomeTopBar(
     onOpenServers: () -> Unit,
 ) {
     TopAppBar(
-        title = { Text("Healthy Manager", fontWeight = FontWeight.Bold) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Healthy",
+                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "Manager",
+                    fontWeight = FontWeight.Normal,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
         navigationIcon = {
             IconButton(onClick = onMenuClick) {
                 Icon(
                     painterResource(R.drawable.ic_menu_24dp),
-                    contentDescription = stringResource(R.string.acc_open_menu)
+                    contentDescription = stringResource(R.string.acc_open_menu),
+                    tint = MaterialTheme.colorScheme.onSurface
                 )
             }
         },
         actions = {
-            TextButton(onClick = onOpenServers) { Text("ALL SERVERS") }
+            TextButton(onClick = onOpenServers) {
+                Text("Servers", fontWeight = FontWeight.SemiBold)
+            }
         },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = Color.Transparent,
+            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
     )
 }
 
@@ -169,26 +190,37 @@ fun HomeScreen(
     var showServerPicker by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp)
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
-        val buttonSize = (maxHeight * 0.31f).coerceIn(154.dp, 194.dp)
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val buttonSize = (maxHeight * 0.28f).coerceIn(160.dp, 200.dp)
+
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Header
             HomeHeader(isRunning, connecting)
+
             Spacer(Modifier.height(16.dp))
+
+            // Stats Panel - Modern dual-card layout
             StatsPanel(trafficStats, Modifier.fillMaxWidth())
 
-            Spacer(Modifier.weight(0.55f))
-            Text(
-                "VPN CONNECTION",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.weight(1f))
+
+            // Connect Button - Centerpiece with orbiting rings
             ConnectButton(isRunning, connecting, buttonSize, onMainButtonClick)
+
+            Spacer(Modifier.weight(1f))
+
+            // Process Strip
             ProcessStrip(healthyState, maintenanceRunning, onMaintenanceClick)
+
             if (message != null) {
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     message,
                     style = MaterialTheme.typography.labelMedium,
@@ -197,9 +229,13 @@ fun HomeScreen(
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-            Spacer(Modifier.weight(0.55f))
+
+            Spacer(Modifier.height(16.dp))
+
+            // Server Pill
             ServerPill(
                 name = server?.remarks?.ifBlank { "Server" } ?: "Choose a server",
                 delayMillis = shownDelay,
@@ -215,54 +251,112 @@ fun HomeScreen(
         }
         AlertDialog(
             onDismissRequest = { showServerPicker = false },
-            title = { Text("Choose a server") },
+            title = {
+                Text(
+                    "Choose a server",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
             text = {
                 if (topServers.isEmpty()) {
-                    Text("The Healthy group has no tested server yet. Press Connect once to build it.")
+                    Text(
+                        "The Healthy group has no tested server yet. Press Connect once to build it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         topServers.forEachIndexed { index, item ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        showServerPicker = false
-                                        onSelectServer(item.guid)
-                                    },
-                                color = if (item.guid == selectedGuid) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surface
-                                },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${index + 1}. ${item.remarks.ifBlank { "Server" }}",
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                    Text(
-                                        text = "${item.delayMillis} ms",
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                            ServerPickItem(
+                                item = item,
+                                index = index,
+                                isSelected = item.guid == selectedGuid,
+                                onClick = {
+                                    showServerPicker = false
+                                    onSelectServer(item.guid)
                                 }
-                            }
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showServerPicker = false }) { Text("Close") }
+                TextButton(onClick = { showServerPicker = false }) {
+                    Text("Close", fontWeight = FontWeight.SemiBold)
+                }
             },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         )
+    }
+}
+
+@Composable
+private fun ServerPickItem(
+    item: HomePickItem,
+    index: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                ) {
+                    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            "${index + 1}",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = item.remarks.ifBlank { "Server" },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = HealthyTealDeep.copy(alpha = 0.12f)
+            ) {
+                Text(
+                    text = "${item.delayMillis} ms",
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    color = HealthyTealDeep,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
     }
 }
 
@@ -283,31 +377,41 @@ private fun HomeHeader(isRunning: Boolean, connecting: Boolean) {
         connecting -> ConnectingAmber
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(
-        Modifier.fillMaxWidth().widthIn(max = 420.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text("HEALTHY", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-            Text(
-                "SECURE CONNECTION",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            "SECURE CONNECTION",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 2.sp
+        )
+        Spacer(Modifier.height(6.dp))
         Surface(
             shape = RoundedCornerShape(50),
-            color = statusColor.copy(alpha = 0.12f),
-            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.25f)),
+            color = statusColor.copy(alpha = 0.1f),
+            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.3f)),
         ) {
             Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor))
-                Text(status, style = MaterialTheme.typography.labelSmall, color = statusColor, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(statusColor)
+                )
+                Text(
+                    status,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = statusColor,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -331,6 +435,7 @@ private fun ConnectButton(
         connecting -> ConnectingAmberDeep
         else -> colors.surfaceContainerHigh
     }
+
     val top by animateColorAsState(topTarget, tween(450), label = "buttonTop")
     val bottom by animateColorAsState(bottomTarget, tween(450), label = "buttonBottom")
     val content by animateColorAsState(
@@ -338,76 +443,79 @@ private fun ConnectButton(
         tween(450),
         label = "buttonContent",
     )
-    val glow by animateColorAsState(
-        when {
-            isRunning -> HealthyTeal
-            connecting -> ConnectingAmber
-            else -> Color.Transparent
-        },
-        tween(450),
-        label = "buttonGlow",
-    )
-    val pulse by rememberInfiniteTransition(label = "connectionPulse").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
-        label = "pulsePhase",
-    )
+
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "pressScale")
+    val pressScale by animateFloatAsState(if (pressed) 0.95f else 1f, label = "pressScale")
+
     val label = when {
         isRunning -> "CONNECTED"
         connecting -> "CONNECTING"
         else -> "CONNECT"
     }
-    val hint = when {
-        isRunning -> "Tap to disconnect"
-        connecting -> "Tap to cancel"
-        else -> "Tap to connect"
-    }
-    val reach = 25.dp
 
-    Box(Modifier.size(buttonSize + reach * 2), contentAlignment = Alignment.Center) {
+    // Orbiting rings animation for connecting state
+    val rotation by rememberInfiniteTransition(label = "rotation").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing)),
+        label = "rotationAngle"
+    )
+
+    Box(
+        Modifier.size(buttonSize + 40.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        // Animated orbiting rings
         Canvas(Modifier.matchParentSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = buttonSize.toPx() / 2f
-            val reachPx = reach.toPx()
-            drawCircle(
-                color = colors.outlineVariant.copy(alpha = 0.35f),
-                radius = radius + 8.dp.toPx(),
-                center = center,
-                style = Stroke(width = 1.dp.toPx()),
-            )
-            if (glow.alpha > 0f) {
-                val breath = if (isRunning) 0.22f + 0.10f * sin(2.0 * PI * pulse).toFloat() else 0.28f
+            val radius = buttonSize.toPx() / 2f + 15.dp.toPx()
+
+            if (connecting) {
+                drawArc(
+                    color = ConnectingAmber,
+                    startAngle = rotation,
+                    sweepAngle = 120f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2, radius * 2),
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = ConnectingAmber.copy(alpha = 0.3f),
+                    startAngle = rotation + 180f,
+                    sweepAngle = 60f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2, radius * 2),
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                )
+            } else if (isRunning) {
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glow.copy(alpha = breath), Color.Transparent),
-                        center = center,
-                        radius = radius + reachPx,
-                    ),
-                    radius = radius + reachPx,
+                    color = HealthyTeal.copy(alpha = 0.2f),
+                    radius = radius,
                     center = center,
+                    style = Stroke(width = 2.dp.toPx())
+                )
+            } else {
+                drawCircle(
+                    color = colors.outlineVariant.copy(alpha = 0.5f),
+                    radius = radius,
+                    center = center,
+                    style = Stroke(
+                        width = 1.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
+                    )
                 )
             }
-            if (connecting) {
-                for (i in 0..1) {
-                    val phase = (pulse + i * 0.5f) % 1f
-                    drawCircle(
-                        color = ConnectingAmber.copy(alpha = (1f - phase) * 0.5f),
-                        radius = radius + phase * reachPx,
-                        center = center,
-                        style = Stroke(width = 2.dp.toPx()),
-                    )
-                }
-            }
         }
+
+        // Main button
         Box(
             Modifier
                 .size(buttonSize)
                 .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-                .shadow(if (isRunning) 18.dp else 8.dp, CircleShape)
+                .shadow(if (isRunning) 20.dp else 10.dp, CircleShape, ambientColor = top, spotColor = top)
                 .clip(CircleShape)
                 .background(Brush.verticalGradient(listOf(top, bottom)))
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -416,9 +524,13 @@ private fun ConnectButton(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("⏻", color = content, style = MaterialTheme.typography.displaySmall)
-                Spacer(Modifier.height(2.dp))
-                Text(label, color = content, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                Text(hint, color = content.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    label,
+                    color = content,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         }
     }
@@ -428,22 +540,30 @@ private fun ConnectButton(
 private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
-        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        shadowElevation = 4.dp
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)) {
-                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                    Text("◈", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "◈",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.titleLarge
+                    )
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     "CURRENT SERVER",
                     style = MaterialTheme.typography.labelSmall,
@@ -452,19 +572,41 @@ private fun ServerPill(name: String, delayMillis: Long?, onClick: () -> Unit) {
                 )
                 Text(
                     name,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (delayMillis != null) {
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${delayMillis} ms", style = MaterialTheme.typography.titleSmall, color = HealthyTealDeep, fontWeight = FontWeight.Bold)
-                    Text("PING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = HealthyTealDeep.copy(alpha = 0.12f)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "${delayMillis}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = HealthyTealDeep,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "ms",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HealthyTealDeep.copy(alpha = 0.7f)
+                        )
+                    }
                 }
             }
-            Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -475,57 +617,91 @@ private fun ProcessStrip(
     running: Boolean,
     onMaintenanceClick: () -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxWidth().widthIn(max = 420.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
-                else HealthyTeal.copy(alpha = 0.13f),
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error.copy(alpha = 0.1f)
+                    else HealthyTeal.copy(alpha = 0.1f)
+                ) {
+                    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            "♥",
+                            color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error else HealthyTealDeep,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+
+                Column(Modifier.weight(1f)) {
                     Text(
-                        "♥",
-                        color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error else HealthyTealDeep,
-                        style = MaterialTheme.typography.labelLarge,
+                        "${state.poolCount}/${HealthyConnect.POOL_SIZE} Healthy",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        statusShort(state),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                TextButton(
+                    onClick = onMaintenanceClick,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                    )
+                ) {
+                    Text(
+                        if (running) "Stop" else "Test",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
-            Text(
-                "${state.poolCount}/" + HealthyConnect.POOL_SIZE,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text("HEALTHY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-            Text(
-                statusShort(state),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (state.stage == HealthyStage.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            TextButton(
-                onClick = onMaintenanceClick,
-                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-            ) {
-                Text(if (running) "Stop" else "Test", fontWeight = FontWeight.SemiBold)
-            }
-        }
-        if (running) {
-            val progress = if (state.stage == HealthyStage.TESTING_SERVERS && state.totalCount > 0) {
-                (state.testedCount.toFloat() / state.totalCount).coerceIn(0f, 1f)
-            } else null
-            if (progress != null) {
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-            } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+
+            if (running) {
+                val progress = if (state.stage == HealthyStage.TESTING_SERVERS && state.totalCount > 0) {
+                    (state.testedCount.toFloat() / state.totalCount).coerceIn(0f, 1f)
+                } else null
+
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = HealthyTeal,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = HealthyTeal,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    )
+                }
             }
         }
     }
@@ -533,85 +709,103 @@ private fun ProcessStrip(
 
 @Composable
 private fun StatsPanel(stats: TrafficStatsUiState, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.widthIn(max = 420.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("NETWORK TRAFFIC", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-                Text("CURRENT SESSION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TrafficMetric(
-                    title = "DOWNLOAD",
-                    speed = stats.downloadBytesPerSecond.toSpeedString(),
-                    accent = HealthyTealDeep,
-                    symbol = "↓",
-                    modifier = Modifier.weight(1f),
-                )
-                VerticalDivider(Modifier.height(48.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                TrafficMetric(
-                    title = "UPLOAD",
-                    speed = stats.uploadBytesPerSecond.toSpeedString(),
-                    accent = MaterialTheme.colorScheme.tertiary,
-                    symbol = "↑",
-                    modifier = Modifier.weight(1f),
-                    endAligned = true,
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TrafficTotal("RECEIVED", formatTrafficBytes(stats.downloadedBytes))
-                TrafficTotal("SENT", formatTrafficBytes(stats.uploadedBytes), endAligned = true)
-            }
-        }
+        TrafficCard(
+            title = "DOWNLOAD",
+            speed = stats.downloadBytesPerSecond.toSpeedString(),
+            total = formatTrafficBytes(stats.downloadedBytes),
+            accent = HealthyTealDeep,
+            symbol = "↓",
+            modifier = Modifier.weight(1f)
+        )
+        TrafficCard(
+            title = "UPLOAD",
+            speed = stats.uploadBytesPerSecond.toSpeedString(),
+            total = formatTrafficBytes(stats.uploadedBytes),
+            accent = MaterialTheme.colorScheme.tertiary,
+            symbol = "↑",
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
 @Composable
-private fun TrafficMetric(
+private fun TrafficCard(
     title: String,
     speed: String,
+    total: String,
     accent: Color,
     symbol: String,
-    modifier: Modifier = Modifier,
-    endAligned: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier.padding(horizontal = 4.dp),
-        horizontalAlignment = if (endAligned) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+        shadowElevation = 2.dp
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(symbol, color = accent, fontWeight = FontWeight.Bold)
-            Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-        }
-        Text(speed, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-    }
-}
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.12f)
+                ) {
+                    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            symbol,
+                            color = accent,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
-@Composable
-private fun TrafficTotal(label: String, value: String, endAligned: Boolean = false) {
-    Column(
-        horizontalAlignment = if (endAligned) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                speed,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false
+            )
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                thickness = 1.dp
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "Total:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    total,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }
 
