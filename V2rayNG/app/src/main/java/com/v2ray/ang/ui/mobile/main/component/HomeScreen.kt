@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -190,59 +192,50 @@ fun HomeScreen(
     val messageIsError = healthyState.notice == null && healthyState.error != null
     var showServerPicker by remember { mutableStateOf(false) }
 
-    BoxWithConstraints(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val buttonSize = (maxHeight * 0.28f).coerceIn(160.dp, 200.dp)
+        ConnectionPanel(
+            isRunning = isRunning,
+            connecting = connecting,
+            onClick = onMainButtonClick
+        )
 
-        Column(
-            Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Header
-            HomeHeader(isRunning, connecting)
+        StatsPanel(
+            stats = trafficStats,
+            modifier = Modifier.fillMaxWidth()
+        )
 
-            Spacer(Modifier.height(16.dp))
+        ServerPill(
+            name = server?.remarks?.ifBlank { "Server" } ?: "Choose a server",
+            delayMillis = shownDelay,
+            onClick = { showServerPicker = true }
+        )
 
-            // Stats Panel - Modern dual-card layout
-            StatsPanel(trafficStats, Modifier.fillMaxWidth())
+        ProcessStrip(
+            state = healthyState,
+            running = maintenanceRunning,
+            onMaintenanceClick = onMaintenanceClick
+        )
 
-            Spacer(Modifier.weight(1f))
-
-            // Connect Button - Centerpiece with orbiting rings
-            ConnectButton(isRunning, connecting, buttonSize, onMainButtonClick)
-
-            Spacer(Modifier.weight(1f))
-
-            // Process Strip
-            ProcessStrip(healthyState, maintenanceRunning, onMaintenanceClick)
-
-            if (message != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    message,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (messageIsError) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.tertiary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Server Pill
-            ServerPill(
-                name = server?.remarks?.ifBlank { "Server" } ?: "Choose a server",
-                delayMillis = shownDelay,
-                onClick = { showServerPicker = true },
+        if (message != null) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (messageIsError) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.tertiary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
         }
+
+        Spacer(Modifier.height(8.dp))
     }
 
     if (showServerPicker) {
@@ -290,6 +283,111 @@ fun HomeScreen(
             shape = RoundedCornerShape(24.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         )
+    }
+}
+
+
+@Composable
+private fun ConnectionPanel(
+    isRunning: Boolean,
+    connecting: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = when {
+        isRunning -> HealthyTealDeep
+        connecting -> ConnectingAmberDeep
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val status = when {
+        isRunning -> "VPN is connected"
+        connecting -> "Connecting to VPN…"
+        else -> "VPN is disconnected"
+    }
+    val detail = when {
+        isRunning -> "Your connection is protected"
+        connecting -> "Finding the best available server"
+        else -> "Connect to start a secure session"
+    }
+    val action = when {
+        isRunning -> "DISCONNECT"
+        connecting -> "CONNECTING…"
+        else -> "CONNECT"
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
+        shadowElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.12f)
+                ) {
+                    Box(
+                        modifier = Modifier.size(52.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (isRunning) "✓" else "⏻",
+                            color = accent,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onClick),
+                shape = RoundedCornerShape(18.dp),
+                color = accent
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        action,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                }
+            }
+        }
     }
 }
 
