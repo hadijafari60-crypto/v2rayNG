@@ -1069,7 +1069,7 @@ object HealthyConnect {
             if (description?.startsWith(VERIFIED_PENDING_PREFIX) == true) {
                 MmkvManager.encodeServerConfig(
                     guid,
-                    profile.copy(description = description.removePrefix(VERIFIED_PENDING_PREFIX).ifEmpty { null }),
+                    profile.copy(description = description.removePrefix(VERIFIED_PENDING_PREFIX).takeIf { it.isNotEmpty() }),
                 )
             }
         }
@@ -1104,7 +1104,7 @@ object HealthyConnect {
                 if (description?.startsWith(VERIFIED_PENDING_PREFIX) == true) {
                     MmkvManager.encodeServerConfig(
                         selected,
-                        profile.copy(description = description.removePrefix(VERIFIED_PENDING_PREFIX).ifEmpty { null }),
+                        profile.copy(description = description.removePrefix(VERIFIED_PENDING_PREFIX).takeIf { it.isNotEmpty() }),
                     )
                 }
             }
@@ -1123,7 +1123,7 @@ object HealthyConnect {
                 if (description?.startsWith(VERIFIED_PENDING_PREFIX) == true) {
                     MmkvManager.encodeServerConfig(
                         selected,
-                        profile.copy(description = description.removePrefix(VERIFIED_PENDING_PREFIX).ifEmpty { null }),
+                        profile.copy(description = description.removePrefix(VERIFIED_PENDING_PREFIX).takeIf { it.isNotEmpty() }),
                     )
                 }
             }
