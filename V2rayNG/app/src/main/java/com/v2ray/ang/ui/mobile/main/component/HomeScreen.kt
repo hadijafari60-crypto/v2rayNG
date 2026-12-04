@@ -121,6 +121,21 @@ fun loadHealthyTop(limit: Int): List<HomePickItem> =
         .sortedBy { it.delayMillis }
         .take(limit)
 
+/** Verified candidates are preferred; Healthy remains the fallback when no candidate qualifies. */
+fun loadVerifiedTop(limit: Int): List<HomePickItem> =
+    MmkvManager.decodeServerList(HealthyConnect.VERIFIED_GROUP_ID)
+        .mapNotNull { guid ->
+            val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+            if (delay <= 0L) return@mapNotNull null
+            val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+            HomePickItem(guid, profile.remarks, delay)
+        }
+        .sortedBy { it.delayMillis }
+        .take(limit)
+
+fun loadServerPickerTop(limit: Int): List<HomePickItem> =
+    loadVerifiedTop(limit).ifEmpty { loadHealthyTop(limit) }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeTopBar(
@@ -336,8 +351,14 @@ fun HomeScreen(
 
     if (showServerPicker) {
         // Read when the dialog opens and whenever the test progress changes.
-        val topServers = remember(healthyState.testedCount, healthyState.poolCount, selectedGuid) {
-            loadHealthyTop(5)
+        val topServers = remember(
+            showServerPicker,
+            healthyState.stage,
+            healthyState.testedCount,
+            healthyState.poolCount,
+            selectedGuid,
+        ) {
+            loadServerPickerTop(5)
         }
         AlertDialog(
             onDismissRequest = { showServerPicker = false },
