@@ -111,10 +111,14 @@ object HealthyConnect {
     const val HEALTHY_GROUP_NAME = "Healthy"
     const val VERIFIED_GROUP_ID = "verified_pool_group"
     const val VERIFIED_GROUP_NAME = "Verified"
+    const val VERIFIED_PENDING_PREFIX = "__verified_pending__:"
     const val POOL_SIZE = 50
 
     private const val VERIFIED_CANDIDATE_LIMIT = 20
     private const val VERIFIED_POOL_SIZE = 15
+    private const val VERIFIED_IDLE_TIMEOUT_MS = 30_000L
+    private const val VERIFIED_BATCH_TIMEOUT_MS = 5 * 60_000L
+    private const val VERIFIED_MAX_RESENDS = 1
 
     /** Daemon -> UI traffic snapshot. Chosen to stay clear of the upstream MSG_* values. */
     const val MSG_TRAFFIC_STATS_UPDATE = 9
@@ -843,6 +847,7 @@ object HealthyConnect {
         candidates.forEach { candidate ->
             stagedProfiles[Utils.getUuid()] = candidate.profile.copy(
                 subscriptionId = VERIFIED_GROUP_ID,
+                description = VERIFIED_PENDING_PREFIX + candidate.profile.description.orEmpty(),
                 addedTime = System.currentTimeMillis(),
             )
         }
@@ -941,10 +946,10 @@ object HealthyConnect {
                     requestId,
                 )
 
-                val deadline = System.currentTimeMillis() + BATCH_TIMEOUT_MS
-                var lastProgress = -1
+                val deadline = System.currentTimeMillis() + VERIFIED_BATCH_TIMEOUT_MS
+                var lastProgress = 0
                 while (true) {
-                    val cancelled = withTimeoutOrNull(IDLE_TIMEOUT_MS) { done.await() }
+                    val cancelled = withTimeoutOrNull(VERIFIED_IDLE_TIMEOUT_MS) { done.await() }
                     if (cancelled != null) break
                     val progress = requestResults.size
                     if (progress == lastProgress || System.currentTimeMillis() > deadline) break
@@ -963,7 +968,7 @@ object HealthyConnect {
             }
 
             pending = pending.filterNot { collected.containsKey(it) }
-            if (pending.isEmpty() || retries >= MAX_BATCH_RESENDS) break
+            if (pending.isEmpty() || retries >= VERIFIED_MAX_RESENDS) break
             retries++
             delay(RESEND_DELAY_MS)
         }
@@ -980,6 +985,16 @@ object HealthyConnect {
         val remove = current.filterNot { it in keep }
 
         if (remove.isNotEmpty()) MmkvManager.removeServers(remove, VERIFIED_GROUP_ID)
+        keep.forEach { guid ->
+            val profile = MmkvManager.decodeServerConfig(guid) ?: return@forEach
+            val description = profile.description
+            if (description?.startsWith(VERIFIED_PENDING_PREFIX) == true) {
+                MmkvManager.encodeServerConfig(
+                    guid,
+                    profile.copy(description = description.removePrefix(VERIFIED_PENDING_PREFIX).ifEmpty { null }),
+                )
+            }
+        }
         ranked.forEach { candidate ->
             MmkvManager.encodeServerTestDelayMillis(
                 candidate.guid,
@@ -1006,6 +1021,15 @@ object HealthyConnect {
         val remove = current.filterNot { it == selected }
         if (remove.isNotEmpty()) MmkvManager.removeServers(remove, VERIFIED_GROUP_ID)
         if (selected != null && selected in current) {
+            MmkvManager.decodeServerConfig(selected)?.let { profile ->
+                val description = profile.description
+                if (description?.startsWith(VERIFIED_PENDING_PREFIX) == true) {
+                    MmkvManager.encodeServerConfig(
+                        selected,
+                        profile.copy(description = description.removePrefix(VERIFIED_PENDING_PREFIX).ifEmpty { null }),
+                    )
+                }
+            }
             MmkvManager.encodeServerTestDelayMillis(selected, 0L)
         }
         _refreshTick.update { it + 1 }
@@ -1016,6 +1040,15 @@ object HealthyConnect {
         val remove = guids.filterNot { it == selected }
         if (remove.isNotEmpty()) MmkvManager.removeServers(remove, VERIFIED_GROUP_ID)
         if (selected != null && selected in guids) {
+            MmkvManager.decodeServerConfig(selected)?.let { profile ->
+                val description = profile.description
+                if (description?.startsWith(VERIFIED_PENDING_PREFIX) == true) {
+                    MmkvManager.encodeServerConfig(
+                        selected,
+                        profile.copy(description = description.removePrefix(VERIFIED_PENDING_PREFIX).ifEmpty { null }),
+                    )
+                }
+            }
             MmkvManager.encodeServerTestDelayMillis(selected, 0L)
         }
     }
