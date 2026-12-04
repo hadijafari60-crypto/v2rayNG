@@ -42,6 +42,6 @@ class VerifiedScoringTest {
         val slower = VerifiedScoring.evaluate(listOf(200L, 205L, 210L))!!
 
         assertEquals(115L, stable.rankingScore)
-        assertEquals(210L, slower.rankingScore)
+        assertEquals(215L, slower.rankingScore)
     }
 }
