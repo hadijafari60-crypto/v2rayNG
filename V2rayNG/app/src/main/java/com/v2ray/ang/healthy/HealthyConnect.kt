@@ -109,7 +109,12 @@ data class HealthyState(
 object HealthyConnect {
     const val HEALTHY_GROUP_ID = "healthy_pool_group"
     const val HEALTHY_GROUP_NAME = "Healthy"
+    const val VERIFIED_GROUP_ID = "verified_pool_group"
+    const val VERIFIED_GROUP_NAME = "Verified"
     const val POOL_SIZE = 50
+
+    private const val VERIFIED_CANDIDATE_LIMIT = 20
+    private const val VERIFIED_POOL_SIZE = 15
 
     /** Daemon -> UI traffic snapshot. Chosen to stay clear of the upstream MSG_* values. */
     const val MSG_TRAFFIC_STATS_UPDATE = 9
@@ -200,6 +205,9 @@ object HealthyConnect {
     /** Completes with true when the request was cancelled, false when it finished normally. */
     private val pendingBatches = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val delayWaiters = ConcurrentHashMap<String, CompletableDeferred<Long>>()
+    /** Isolated result maps for the three-round Verified probes; they never overwrite Healthy results. */
+    private val verifiedRequestResults =
+        ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
 
     /** True while a background update/test/fill run is active. */
     fun isBusy(): Boolean = maintenanceActive.value
@@ -236,7 +244,9 @@ object HealthyConnect {
 
                 AppConfig.MSG_MEASURE_CONFIG_SUCCESS -> {
                     if (requestId in myRequests) {
-                        message.serializable<RealPingResult>("content")?.let { record(it.guid, it.delayMillis) }
+                        message.serializable<RealPingResult>("content")?.let {
+                            record(it.guid, it.delayMillis, requestId)
+                        }
                     }
                 }
 
@@ -676,6 +686,7 @@ object HealthyConnect {
         }
 
         val count = syncPool()
+        refreshVerifiedPool()
         if (count > 0 && results.value.any { it.value > 0L }) {
             markRefreshed()
             _state.update { it.copy(stage = HealthyStage.DONE, poolCount = count, error = null) }
@@ -787,7 +798,16 @@ object HealthyConnect {
         }
     }
 
-    private fun record(guid: String, delayMillis: Long) {
+    private fun record(guid: String, delayMillis: Long, requestId: String) {
+        val verifiedResults = verifiedRequestResults[requestId]
+        if (verifiedResults != null) {
+            verifiedResults[guid] = delayMillis
+            _state.update {
+                it.copy(testedCount = (it.testedCount + 1).coerceAtMost(it.totalCount.coerceAtLeast(1)))
+            }
+            return
+        }
+
         results.update { it + (guid to delayMillis) }
         val positiveCount = results.value.values.count { it > 0L }.coerceAtMost(POOL_SIZE)
         _state.update {
@@ -797,6 +817,207 @@ object HealthyConnect {
             )
         }
         if (delayMillis > 0L) schedulePoolSync()
+    }
+
+    // ---------- the Verified group ----------
+
+    private data class VerifiedCandidate(val guid: String, val profile: ProfileItem)
+
+    private data class ScoredVerifiedCandidate(
+        val guid: String,
+        val score: VerifiedScore,
+    )
+
+    /**
+     * Re-tests only copies of the fastest Healthy entries. The original Healthy profiles and their
+     * stored delay values are never passed to the repeated test service.
+     */
+    private suspend fun refreshVerifiedPool() {
+        val candidates = withContext(Dispatchers.IO) { collectVerifiedCandidates() }
+        if (candidates.isEmpty()) {
+            withContext(Dispatchers.IO) { clearVerifiedPool() }
+            return
+        }
+
+        val stagedProfiles = LinkedHashMap<String, ProfileItem>()
+        candidates.forEach { candidate ->
+            stagedProfiles[Utils.getUuid()] = candidate.profile.copy(
+                subscriptionId = VERIFIED_GROUP_ID,
+                addedTime = System.currentTimeMillis(),
+            )
+        }
+        val candidateGuids = stagedProfiles.keys.toList()
+
+        withContext(Dispatchers.IO) {
+            ensureVerifiedGroup()
+            MmkvManager.saveServerProfiles(
+                stagedProfiles,
+                emptyMap(),
+                VERIFIED_GROUP_ID,
+                append = true,
+            )
+        }
+
+        _state.update {
+            it.copy(totalCount = it.totalCount + candidateGuids.size * VerifiedScoring.REQUIRED_ROUNDS)
+        }
+
+        var published = false
+        try {
+            val samples = candidateGuids.associateWith { mutableListOf<Long>() }
+            repeat(VerifiedScoring.REQUIRED_ROUNDS) {
+                val round = runVerifiedRound(candidateGuids)
+                candidateGuids.forEach { guid ->
+                    samples.getValue(guid).add(round[guid] ?: -1L)
+                }
+            }
+
+            val ranked = candidateGuids.mapNotNull { guid ->
+                val score = VerifiedScoring.evaluate(samples.getValue(guid)) ?: return@mapNotNull null
+                ScoredVerifiedCandidate(guid, score)
+            }.sortedWith(
+                compareBy<ScoredVerifiedCandidate>({ it.score.rankingScore }, { it.guid })
+            ).take(VERIFIED_POOL_SIZE)
+
+            withContext(Dispatchers.IO) { publishVerifiedPool(ranked) }
+            published = true
+        } finally {
+            if (!published) {
+                withContext(Dispatchers.IO) { removeUnpublishedVerifiedCandidates(candidateGuids) }
+            }
+        }
+    }
+
+    /** The top distinct, previously successful Healthy servers become candidates for deeper tests. */
+    private fun collectVerifiedCandidates(): List<VerifiedCandidate> {
+        val seen = HashSet<ProfileItem>()
+        return MmkvManager.decodeServerList(HEALTHY_GROUP_ID)
+            .mapNotNull { guid ->
+                val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+                val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                if (delay <= 0L) return@mapNotNull null
+                Triple(guid, profile, delay)
+            }
+            .sortedWith(compareBy<Triple<String, ProfileItem, Long>>({ it.third }, { it.first }))
+            .filter { (_, profile, _) -> seen.add(profile.duplicateIdentity()) }
+            .take(VERIFIED_CANDIDATE_LIMIT)
+            .map { (guid, profile, _) -> VerifiedCandidate(guid, profile) }
+    }
+
+    private fun ensureVerifiedGroup() {
+        if (MmkvManager.decodeSubscription(VERIFIED_GROUP_ID) == null) {
+            MmkvManager.encodeSubscription(
+                VERIFIED_GROUP_ID,
+                SubscriptionItem(remarks = VERIFIED_GROUP_NAME, enabled = true),
+            )
+            SettingsChangeManager.makeSetupGroupTab()
+        }
+    }
+
+    /**
+     * Runs one independent probe round. Request-scoped results are kept out of the Healthy result
+     * map, so they cannot trigger a Healthy pool sync or overwrite its latency ranking.
+     */
+    private suspend fun runVerifiedRound(guids: List<String>): Map<String, Long> {
+        val collected = LinkedHashMap<String, Long>()
+        var pending = guids
+        var retries = 0
+
+        while (pending.isNotEmpty()) {
+            val requestId = UUID.randomUUID().toString()
+            val done = CompletableDeferred<Boolean>()
+            val requestResults = ConcurrentHashMap<String, Long>()
+            verifiedRequestResults[requestId] = requestResults
+            myRequests.add(requestId)
+            pendingBatches[requestId] = done
+            try {
+                MessageHelper.sendMsg2TestService(
+                    app,
+                    TestServiceMessage(
+                        key = AppConfig.MSG_MEASURE_CONFIG_START,
+                        serverGuids = pending,
+                        onlyTcp = false,
+                    ),
+                    requestId,
+                )
+
+                val deadline = System.currentTimeMillis() + BATCH_TIMEOUT_MS
+                var lastProgress = -1
+                while (true) {
+                    val cancelled = withTimeoutOrNull(IDLE_TIMEOUT_MS) { done.await() }
+                    if (cancelled != null) break
+                    val progress = requestResults.size
+                    if (progress == lastProgress || System.currentTimeMillis() > deadline) break
+                    lastProgress = progress
+                }
+                collected.putAll(requestResults)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "HealthyConnect: Verified test round failed", e)
+                collected.putAll(requestResults)
+            } finally {
+                myRequests.remove(requestId)
+                pendingBatches.remove(requestId)
+                verifiedRequestResults.remove(requestId)
+            }
+
+            pending = pending.filterNot { collected.containsKey(it) }
+            if (pending.isEmpty() || retries >= MAX_BATCH_RESENDS) break
+            retries++
+            delay(RESEND_DELAY_MS)
+        }
+
+        return guids.associateWith { collected[it] ?: -1L }
+    }
+
+    /** Publishes only qualified copies and leaves a currently selected Verified profile intact. */
+    private fun publishVerifiedPool(ranked: List<ScoredVerifiedCandidate>) {
+        val current = MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
+        val selected = MmkvManager.getSelectServer()
+        val qualified = ranked.mapTo(HashSet()) { it.guid }
+        val keep = qualified + listOfNotNull(selected?.takeIf { it in current })
+        val remove = current.filterNot { it in keep }
+
+        if (remove.isNotEmpty()) MmkvManager.removeServers(remove, VERIFIED_GROUP_ID)
+        ranked.forEach { candidate ->
+            MmkvManager.encodeServerTestDelayMillis(
+                candidate.guid,
+                candidate.score.medianDelayMillis,
+            )
+        }
+        if (selected != null && selected in keep && selected !in qualified) {
+            // Keep the active profile available to the running VPN, but do not offer its stale score.
+            MmkvManager.encodeServerTestDelayMillis(selected, 0L)
+        }
+
+        try {
+            AngConfigManager.sortByTestResultsForSub(VERIFIED_GROUP_ID)
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "HealthyConnect: sorting the Verified group failed", e)
+        }
+        _refreshTick.update { it + 1 }
+    }
+
+    private fun clearVerifiedPool() {
+        val current = MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
+        if (current.isEmpty()) return
+        val selected = MmkvManager.getSelectServer()
+        val remove = current.filterNot { it == selected }
+        if (remove.isNotEmpty()) MmkvManager.removeServers(remove, VERIFIED_GROUP_ID)
+        if (selected != null && selected in current) {
+            MmkvManager.encodeServerTestDelayMillis(selected, 0L)
+        }
+        _refreshTick.update { it + 1 }
+    }
+
+    private fun removeUnpublishedVerifiedCandidates(guids: List<String>) {
+        val selected = MmkvManager.getSelectServer()
+        val remove = guids.filterNot { it == selected }
+        if (remove.isNotEmpty()) MmkvManager.removeServers(remove, VERIFIED_GROUP_ID)
+        if (selected != null && selected in guids) {
+            MmkvManager.encodeServerTestDelayMillis(selected, 0L)
+        }
     }
 
     // ---------- the Healthy group ----------
