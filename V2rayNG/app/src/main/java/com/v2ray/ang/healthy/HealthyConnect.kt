@@ -672,7 +672,13 @@ object HealthyConnect {
                 }
             }
             update?.await()
-            if (fullRun) _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS) }
+            if (fullRun) {
+                val removedDuplicates = withContext(Dispatchers.IO) { removeDuplicateSourceServers() }
+                if (removedDuplicates > 0) {
+                    LogUtil.i(AppConfig.TAG, "HealthyConnect: removed $removedDuplicates duplicate source profiles")
+                }
+                _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS) }
+            }
             healthyTest.await()
         }
 
@@ -719,6 +725,62 @@ object HealthyConnect {
             SettingsChangeManager.makeSetupGroupTab()
             _refreshTick.update { it + 1 }
         }
+    }
+
+    /**
+     * Removes duplicate source profiles after subscription updates and before the full candidate
+     * test. Managed Healthy/Verified copies are excluded. The currently selected source profile is
+     * preferred, and profiles referenced by multiple groups are preserved rather than risking a
+     * dangling reference.
+     */
+    private fun removeDuplicateSourceServers(): Int {
+        val allGroupIds = (
+            listOf(AppConfig.DEFAULT_SUBSCRIPTION_ID) +
+                MmkvManager.decodeSubscriptions().map { it.guid }
+            ).distinct()
+        val allGroups = allGroupIds.associateWith { MmkvManager.decodeServerList(it).toList() }
+        val referenceCounts = allGroups.values.flatten().groupingBy { it }.eachCount()
+        val sourceGroups = allGroups.filterKeys {
+            it != HEALTHY_GROUP_ID && it != VERIFIED_GROUP_ID
+        }
+
+        val selected = MmkvManager.getSelectServer()
+        val selectedIsSource = selected != null && sourceGroups.values.any { selected in it }
+        val seen = HashSet<ProfileItem>()
+        if (selectedIsSource) {
+            MmkvManager.decodeServerConfig(selected!!)?.let { profile ->
+                if (!profile.configType.isComplexType()) seen.add(profile.duplicateIdentity())
+            }
+        }
+
+        val duplicatesByGroup = LinkedHashMap<String, MutableList<String>>()
+        sourceGroups.forEach { (groupId, guids) ->
+            guids.forEach { guid ->
+                if (guid == selected) return@forEach
+                val profile = MmkvManager.decodeServerConfig(guid) ?: return@forEach
+                if (profile.configType.isComplexType()) return@forEach
+                if (!seen.add(profile.duplicateIdentity())) {
+                    if (referenceCounts[guid] == 1) {
+                        duplicatesByGroup.getOrPut(groupId) { ArrayList() }.add(guid)
+                    } else {
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "HealthyConnect: preserving duplicate $guid because it is referenced by multiple groups",
+                        )
+                    }
+                }
+            }
+        }
+
+        val removed = duplicatesByGroup.values.sumOf { it.size }
+        duplicatesByGroup.forEach { (groupId, guids) ->
+            MmkvManager.removeServers(guids, groupId)
+        }
+        if (removed > 0) {
+            SettingsChangeManager.makeSetupGroupTab()
+            _refreshTick.update { it + 1 }
+        }
+        return removed
     }
 
     private class Candidate(val guid: String, val profile: ProfileItem)
