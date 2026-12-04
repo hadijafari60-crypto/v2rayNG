@@ -755,10 +755,10 @@ object HealthyConnect {
 
         val duplicatesByGroup = LinkedHashMap<String, MutableList<String>>()
         sourceGroups.forEach { (groupId, guids) ->
-            guids.forEach { guid ->
-                if (guid == selected) return@forEach
-                val profile = MmkvManager.decodeServerConfig(guid) ?: return@forEach
-                if (profile.configType.isComplexType()) return@forEach
+            guids.forEach guidLoop@{ guid ->
+                if (guid == selected) return@guidLoop
+                val profile = MmkvManager.decodeServerConfig(guid) ?: return@guidLoop
+                if (profile.configType.isComplexType()) return@guidLoop
                 if (!seen.add(profile.duplicateIdentity())) {
                     if (referenceCounts[guid] == 1) {
                         duplicatesByGroup.getOrPut(groupId) { ArrayList() }.add(guid)
