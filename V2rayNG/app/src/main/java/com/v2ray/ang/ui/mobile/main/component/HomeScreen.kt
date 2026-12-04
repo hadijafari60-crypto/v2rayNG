@@ -128,6 +128,9 @@ fun loadVerifiedTop(limit: Int): List<HomePickItem> =
             val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
             if (delay <= 0L) return@mapNotNull null
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+            if (profile.description?.startsWith(HealthyConnect.VERIFIED_PENDING_PREFIX) == true) {
+                return@mapNotNull null
+            }
             HomePickItem(guid, profile.remarks, delay)
         }
         .sortedBy { it.delayMillis }
