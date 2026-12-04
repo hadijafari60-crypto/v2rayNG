@@ -671,11 +671,13 @@ object HealthyConnect {
                     healthyTestsDone.value = true
                 }
             }
-            update?.await()
+            val updateCompleted = update?.await() ?: true
             if (fullRun) {
-                val removedDuplicates = withContext(Dispatchers.IO) { removeDuplicateSourceServers() }
-                if (removedDuplicates > 0) {
-                    LogUtil.i(AppConfig.TAG, "HealthyConnect: removed $removedDuplicates duplicate source profiles")
+                if (updateCompleted) {
+                    val removedDuplicates = withContext(Dispatchers.IO) { removeDuplicateSourceServers() }
+                    if (removedDuplicates > 0) {
+                        LogUtil.i(AppConfig.TAG, "HealthyConnect: removed $removedDuplicates duplicate source profiles")
+                    }
                 }
                 _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS) }
             }
@@ -686,7 +688,13 @@ object HealthyConnect {
         if (!fullRun && healthy.isNotEmpty() && results.value.none { (guid, delay) -> guid in healthy && delay > 0L }) {
             fullRun = true
             _state.update { it.copy(stage = HealthyStage.UPDATING_SUBSCRIPTIONS) }
-            updateSubscriptions()
+            val updateCompleted = updateSubscriptions()
+            if (updateCompleted) {
+                val removedDuplicates = withContext(Dispatchers.IO) { removeDuplicateSourceServers() }
+                if (removedDuplicates > 0) {
+                    LogUtil.i(AppConfig.TAG, "HealthyConnect: removed $removedDuplicates duplicate source profiles")
+                }
+            }
         }
 
         if (fullRun) {
@@ -705,26 +713,34 @@ object HealthyConnect {
         }
     }
 
-    private suspend fun updateSubscriptions() {
+    private suspend fun updateSubscriptions(): Boolean {
         val hasSubscriptions = withContext(Dispatchers.IO) {
             MmkvManager.decodeSubscriptions().any { it.subscription.enabled && it.subscription.url.isNotEmpty() }
         }
-        if (!hasSubscriptions) return
+        if (!hasSubscriptions) return true
 
         val job = scope.async(Dispatchers.IO) {
             try {
                 AngConfigManager.updateConfigViaSubAll()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "HealthyConnect: subscription update failed", e)
                 null
             }
         }
-        // A slow or blocked subscription must not hold back testing of the servers we already have.
+        // A timed-out update must not continue in the background while duplicate cleanup starts.
         val result = withTimeoutOrNull(UPDATE_TIMEOUT_MS) { job.await() }
-        if (result != null && result.configCount > 0) {
+        if (result == null) {
+            job.cancel()
+            job.join()
+            return false
+        }
+        if (result.configCount > 0) {
             SettingsChangeManager.makeSetupGroupTab()
             _refreshTick.update { it + 1 }
         }
+        return true
     }
 
     /**
