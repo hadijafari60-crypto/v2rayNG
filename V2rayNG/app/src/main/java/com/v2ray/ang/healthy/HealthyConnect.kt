@@ -268,7 +268,7 @@ object HealthyConnect {
      */
     fun startVerifiedDownloadTest(): Boolean {
         synchronized(lock) {
-            if (!attached || maintenanceActive.value || maintenanceJob?.isActive == true ||
+            if (!attached || switching || maintenanceActive.value || maintenanceJob?.isActive == true ||
                 selectionJob?.isActive == true || !verifiedDownloadActive.compareAndSet(false, true)
             ) {
                 _verifiedDownloadState.update {
@@ -412,7 +412,7 @@ object HealthyConnect {
     /** Runs the automatic Healthy refill as a distinct operation after a short manual result. */
     private fun startBackgroundVerifiedRefill() {
         synchronized(lock) {
-            if (!attached || maintenanceActive.value || maintenanceJob?.isActive == true ||
+            if (!attached || switching || maintenanceActive.value || maintenanceJob?.isActive == true ||
                 !verifiedDownloadActive.compareAndSet(false, true)
             ) return
         }
@@ -596,7 +596,7 @@ object HealthyConnect {
 
     private fun startSelection() {
         val gen = synchronized(lock) {
-            if (verifiedDownloadActive.get()) return
+            if (switching || verifiedDownloadActive.get()) return
             ++selectionGen
         }
         selectionJob?.cancel()
@@ -810,8 +810,17 @@ object HealthyConnect {
     }
 
     private suspend fun switchToNext(expectedCurrentGuid: String) {
-        if (switching) return
-        switching = true
+        val acquired = synchronized(lock) {
+            if (switching || _state.value.selecting || selectionJob?.isActive == true ||
+                maintenanceActive.value || maintenanceJob?.isActive == true || verifiedDownloadActive.get()
+            ) {
+                false
+            } else {
+                switching = true
+                true
+            }
+        }
+        if (!acquired) return
         try {
             val current = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
             if (!HealthyGuardPolicy.shouldApplyProbeResult(expectedCurrentGuid, current) ||
@@ -847,7 +856,9 @@ object HealthyConnect {
                 _state.update { it.copy(notice = app.getString(R.string.healthy_guard_no_backup)) }
             }
         } finally {
-            switching = false
+            synchronized(lock) {
+                switching = false
+            }
         }
     }
 
@@ -928,7 +939,7 @@ object HealthyConnect {
      */
     private fun ensureMaintenance(healthy: List<String>, full: Boolean) {
         synchronized(lock) {
-            if (verifiedDownloadActive.get() || maintenanceJob?.isActive == true) return
+            if (switching || verifiedDownloadActive.get() || maintenanceJob?.isActive == true) return
             maintenanceHealthy = healthy.toHashSet()
             results.value = emptyMap()
             profileCache.clear()
