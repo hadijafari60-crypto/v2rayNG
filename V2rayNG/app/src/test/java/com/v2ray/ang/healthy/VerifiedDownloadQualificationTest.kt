@@ -67,6 +67,14 @@ class VerifiedDownloadRunPolicyTest {
     }
 
     @Test
+    fun customAndComplexCandidatesAreNotCountedAsDownloadAttempts() {
+        assertFalse(VerifiedDownloadRunPolicy.shouldAttemptCandidate(isCustom = true, isComplex = false))
+        assertFalse(VerifiedDownloadRunPolicy.shouldAttemptCandidate(isCustom = false, isComplex = true))
+        assertFalse(VerifiedDownloadRunPolicy.shouldAttemptCandidate(isCustom = true, isComplex = true))
+        assertTrue(VerifiedDownloadRunPolicy.shouldAttemptCandidate(isCustom = false, isComplex = false))
+    }
+
+    @Test
     fun automaticRunAndPoolLimitsMatchProductBounds() {
         assertEquals(20, VerifiedDownloadRunPolicy.AUTOMATIC_MAX_ATTEMPTS)
         assertEquals(10, VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE)
