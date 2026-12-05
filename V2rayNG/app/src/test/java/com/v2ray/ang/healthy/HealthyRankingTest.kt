@@ -60,3 +60,50 @@ class HealthyRankingTest {
         assertTrue(HealthyRanking.top(listOf(ranked("a", "a.example", 10)), limit = 0).isEmpty())
     }
 }
+
+
+class VerifiedRankingTest {
+
+    private fun server(
+        guid: String,
+        speed: Double = 8.0,
+        stability: Double = 0.8,
+        ttfb: Long = 100L,
+        delay: Long = 200L,
+        testedAt: Long = 1L,
+    ) = VerifiedRankedServer(guid, speed, stability, ttfb, delay, testedAt)
+
+    @Test
+    fun ranksByThroughputThenStabilityThenTtfbThenLatencyThenGuid() {
+        val result = VerifiedRanking.sort(
+            listOf(
+                server("e", speed = 10.0, stability = 0.8, ttfb = 100, delay = 100),
+                server("d", speed = 9.0, stability = 0.9, ttfb = 100, delay = 100),
+                server("c", speed = 9.0, stability = 0.8, ttfb = 120, delay = 100),
+                server("b", speed = 9.0, stability = 0.8, ttfb = 100, delay = 300),
+                server("a", speed = 9.0, stability = 0.8, ttfb = 100, delay = 200),
+            )
+        )
+
+        assertEquals(listOf("e", "d", "a", "b", "c"), result.map { it.guid })
+    }
+
+    @Test
+    fun placesUnqualifiedOrUntestedEntriesAfterQualifiedOnes() {
+        val result = VerifiedRanking.sort(
+            listOf(
+                server("unqualified", speed = 4.9),
+                server("untested", testedAt = 0L),
+                server("qualified"),
+            )
+        )
+
+        assertEquals(listOf("qualified", "untested", "unqualified"), result.map { it.guid })
+    }
+
+    @Test
+    fun usesGuidAsFinalStableTieBreaker() {
+        val result = VerifiedRanking.sort(listOf(server("z"), server("a"), server("m")))
+        assertEquals(listOf("a", "m", "z"), result.map { it.guid })
+    }
+}

@@ -78,6 +78,8 @@ import com.v2ray.ang.healthy.HealthyConnect
 import com.v2ray.ang.healthy.HealthyStage
 import com.v2ray.ang.healthy.HealthyState
 import com.v2ray.ang.healthy.VerifiedDownloadQualification
+import com.v2ray.ang.healthy.VerifiedRankedServer
+import com.v2ray.ang.healthy.VerifiedRanking
 
 /** What the home screen shows about the selected server. */
 data class HomeServerInfo(
@@ -94,6 +96,7 @@ data class HomePickItem(
     val downloadSpeedMbps: Double = 0.0,
     val downloadStability: Double = 0.0,
     val downloadTestedAt: Long = 0L,
+    val downloadTtfbMillis: Long = Long.MAX_VALUE,
 )
 
 /** Reads the selected server straight from storage so the screen never shows a stale name. */
@@ -126,9 +129,10 @@ fun loadHealthyTop(limit: Int): List<HomePickItem> =
         .sortedBy { it.delayMillis }
         .take(limit)
 
-/** Verified candidates are preferred; Healthy remains the fallback when no candidate qualifies. */
-fun loadVerifiedTop(limit: Int): List<HomePickItem> =
-    MmkvManager.decodeServerList(HealthyConnect.VERIFIED_GROUP_ID)
+/** Returns only deep-qualified Verified candidates in the approved deterministic order. */
+fun loadVerifiedTop(limit: Int): List<HomePickItem> {
+    if (limit <= 0) return emptyList()
+    val candidates = MmkvManager.decodeServerList(HealthyConnect.VERIFIED_GROUP_ID)
         .mapNotNull { guid ->
             val info = MmkvManager.decodeServerAffiliationInfo(guid) ?: return@mapNotNull null
             val delay = info.testDelayMillis
@@ -148,16 +152,23 @@ fun loadVerifiedTop(limit: Int): List<HomePickItem> =
                 delayMillis = delay,
                 downloadSpeedMbps = info.downloadSpeedMbps,
                 downloadStability = info.downloadStability,
+                downloadTtfbMillis = info.downloadTtfbMillis,
                 downloadTestedAt = info.downloadTestedAt,
             )
         }
-        .sortedWith(
-            compareByDescending<HomePickItem> { it.downloadTestedAt > 0L && it.downloadSpeedMbps > 0.0 }
-                .thenByDescending { it.downloadSpeedMbps }
-                .thenByDescending { it.downloadStability }
-                .thenBy { it.delayMillis }
+    val byGuid = candidates.associateBy { it.guid }
+    val ranked = candidates.map {
+        VerifiedRankedServer(
+            guid = it.guid,
+            averageSpeedMbps = it.downloadSpeedMbps,
+            stability = it.downloadStability,
+            ttfbMillis = it.downloadTtfbMillis,
+            delayMillis = it.delayMillis,
+            testedAt = it.downloadTestedAt,
         )
-        .take(limit)
+    }
+    return VerifiedRanking.sort(ranked).mapNotNull { byGuid[it.guid] }.take(limit)
+}
 
 /** The picker must never offer a Healthy server that has not passed deep qualification. */
 fun loadServerPickerTop(limit: Int): List<HomePickItem> = loadVerifiedTop(limit)

@@ -448,14 +448,18 @@ object HealthyConnect {
 
     private fun sortVerifiedByDownloadResults() {
         val current = MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
-        val sorted = current.sortedWith(
-            compareBy<String> {
-                val info = MmkvManager.decodeServerAffiliationInfo(it)
-                if ((info?.downloadTestedAt ?: 0L) > 0L && (info?.downloadSpeedMbps ?: 0.0) > 0.0) 0 else 1
-            }.thenByDescending { MmkvManager.decodeServerAffiliationInfo(it)?.downloadSpeedMbps ?: 0.0 }
-                .thenByDescending { MmkvManager.decodeServerAffiliationInfo(it)?.downloadStability ?: 0.0 }
-                .thenBy { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis ?: Long.MAX_VALUE }
-        )
+        val ranked = current.map { guid ->
+            val info = MmkvManager.decodeServerAffiliationInfo(guid)
+            VerifiedRankedServer(
+                guid = guid,
+                averageSpeedMbps = info?.downloadSpeedMbps ?: 0.0,
+                stability = info?.downloadStability ?: 0.0,
+                ttfbMillis = info?.downloadTtfbMillis ?: Long.MAX_VALUE,
+                delayMillis = info?.testDelayMillis ?: Long.MAX_VALUE,
+                testedAt = info?.downloadTestedAt ?: 0L,
+            )
+        }
+        val sorted = VerifiedRanking.sort(ranked).map { it.guid }
         if (sorted != current) MmkvManager.encodeServerList(sorted.toMutableList(), VERIFIED_GROUP_ID)
         _refreshTick.update { it + 1 }
     }
@@ -892,16 +896,21 @@ object HealthyConnect {
                 Triple(
                     HealthyGuardCandidate(guid, profile.remarks),
                     profile.duplicateIdentity(),
-                    info,
+                    VerifiedRankedServer(
+                        guid = guid,
+                        averageSpeedMbps = info.downloadSpeedMbps,
+                        stability = info.downloadStability,
+                        ttfbMillis = info.downloadTtfbMillis,
+                        delayMillis = info.testDelayMillis,
+                        testedAt = info.downloadTestedAt,
+                    ),
                 )
             }
-            .sortedWith(
-                compareByDescending<Triple<HealthyGuardCandidate, ProfileItem, com.v2ray.ang.dto.entities.ServerAffiliationInfo>> {
-                    it.third.downloadSpeedMbps
-                }.thenByDescending { it.third.downloadStability }
-                    .thenBy { it.third.testDelayMillis }
-                    .thenBy { it.first.guid }
-            )
+            .let { entries ->
+                val byGuid = entries.associateBy { it.first.guid }
+                VerifiedRanking.sort(entries.map { it.third })
+                    .mapNotNull { byGuid[it.guid] }
+            }
             .distinctBy { it.second }
             .map { it.first }
 
