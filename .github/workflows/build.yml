@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - master
+      - work/home-screen-clean-2026-12-02
 
 permissions:
   contents: write
