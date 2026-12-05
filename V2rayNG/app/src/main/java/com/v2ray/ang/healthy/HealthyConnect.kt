@@ -32,6 +32,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -71,6 +72,14 @@ enum class HealthyStage {
  * [lastRefreshAt] is when the Healthy group was last fully tested and sorted (0 = never).
  * [notice] is a short message about what the connection guard did.
  */
+data class VerifiedDownloadState(
+    val running: Boolean = false,
+    val testedCount: Int = 0,
+    val totalCount: Int = 0,
+    val currentServer: String = "",
+    val message: String? = null,
+)
+
 data class HealthyState(
     val stage: HealthyStage = HealthyStage.IDLE,
     val selecting: Boolean = false,
@@ -116,6 +125,7 @@ object HealthyConnect {
 
     private const val VERIFIED_CANDIDATE_LIMIT = 20
     private const val VERIFIED_POOL_SIZE = 15
+    private const val VERIFIED_DOWNLOAD_CANDIDATE_LIMIT = 8
     private const val VERIFIED_IDLE_TIMEOUT_MS = 30_000L
     private const val VERIFIED_BATCH_TIMEOUT_MS = 5 * 60_000L
     private const val VERIFIED_MAX_RESENDS = 1
@@ -182,6 +192,10 @@ object HealthyConnect {
     /** Fresh results of the current run (positive = ok, negative = failed). */
     private val results = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val maintenanceActive = MutableStateFlow(false)
+    private val _verifiedDownloadState = MutableStateFlow(VerifiedDownloadState())
+    val verifiedDownloadState: StateFlow<VerifiedDownloadState> = _verifiedDownloadState.asStateFlow()
+    private val verifiedDownloadActive = AtomicBoolean(false)
+    private var verifiedDownloadJob: Job? = null
     private val healthyTestsDone = MutableStateFlow(true)
 
     @Volatile
@@ -215,6 +229,125 @@ object HealthyConnect {
 
     /** True while a background update/test/fill run is active. */
     fun isBusy(): Boolean = maintenanceActive.value
+
+    /**
+     * Runs the optional throughput check only after Verified already contains published candidates.
+     * It is never called by maintenance or the hourly refresh loop.
+     */
+    fun startVerifiedDownloadTest(): Boolean {
+        synchronized(lock) {
+            if (!attached || maintenanceActive.value || maintenanceJob?.isActive == true ||
+                selectionJob?.isActive == true || !verifiedDownloadActive.compareAndSet(false, true)
+            ) {
+                _verifiedDownloadState.update {
+                    it.copy(message = "Wait until connection selection or maintenance has finished.")
+                }
+                return false
+            }
+        }
+
+        verifiedDownloadJob = scope.launch {
+            try {
+                val candidates = withContext(Dispatchers.IO) {
+                    MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
+                        .mapNotNull { guid ->
+                            val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+                            if (profile.configType == com.v2ray.ang.enums.EConfigType.CUSTOM ||
+                                profile.configType.isComplexType()
+                            ) return@mapNotNull null
+                            val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+                            if (delay <= 0L) return@mapNotNull null
+                            Triple(guid, profile.remarks, delay)
+                        }
+                        .sortedWith(compareBy<Triple<String, String, Long>> { it.third }.thenBy { it.first })
+                        .take(VERIFIED_DOWNLOAD_CANDIDATE_LIMIT)
+                }
+                if (candidates.isEmpty()) {
+                    _verifiedDownloadState.value = VerifiedDownloadState(
+                        message = "No eligible Verified servers are available."
+                    )
+                    return@launch
+                }
+
+                _verifiedDownloadState.value = VerifiedDownloadState(
+                    running = true,
+                    totalCount = candidates.size,
+                    message = "Manual download test started."
+                )
+                val worker = VerifiedDownloadWorker(app)
+                candidates.forEachIndexed { index, candidate ->
+                    if (!isActive) throw CancellationException()
+                    _verifiedDownloadState.update {
+                        it.copy(
+                            running = true,
+                            currentServer = candidate.second,
+                            message = "Testing ${index + 1}/${candidates.size}"
+                        )
+                    }
+                    try {
+                        val result = worker.test(candidate.first)
+                        if (result != null) {
+                            MmkvManager.encodeServerDownloadResult(
+                                guid = candidate.first,
+                                speedMbps = result.speedMbps,
+                                stability = result.stability,
+                                ttfbMillis = result.averageTtfbMillis,
+                                testedAt = result.testedAt,
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        LogUtil.w(AppConfig.TAG, "HealthyConnect: manual download test failed for ${candidate.first}: ${e.message}")
+                    }
+                    _verifiedDownloadState.update {
+                        it.copy(testedCount = index + 1, currentServer = "")
+                    }
+                }
+                sortVerifiedByDownloadResults()
+                _verifiedDownloadState.update {
+                    it.copy(
+                        running = false,
+                        currentServer = "",
+                        message = "Manual download test finished. Existing Verified servers were kept."
+                    )
+                }
+            } catch (e: CancellationException) {
+                _refreshTick.update { it + 1 }
+                _verifiedDownloadState.update {
+                    it.copy(running = false, currentServer = "", message = "Manual download test cancelled.")
+                }
+                throw e
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "HealthyConnect: manual download test failed", e)
+                _refreshTick.update { it + 1 }
+                _verifiedDownloadState.update {
+                    it.copy(running = false, currentServer = "", message = "Manual download test failed; Verified was left unchanged.")
+                }
+            } finally {
+                verifiedDownloadActive.set(false)
+            }
+        }
+        return true
+    }
+
+    fun cancelVerifiedDownloadTest() {
+        verifiedDownloadJob?.cancel()
+    }
+
+    private fun sortVerifiedByDownloadResults() {
+        val current = MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
+        val sorted = current.sortedWith(
+            compareBy<String> {
+                val info = MmkvManager.decodeServerAffiliationInfo(it)
+                if ((info?.downloadTestedAt ?: 0L) > 0L && (info?.downloadSpeedMbps ?: 0.0) > 0.0) 0 else 1
+            }.thenByDescending { MmkvManager.decodeServerAffiliationInfo(it)?.downloadSpeedMbps ?: 0.0 }
+                .thenByDescending { MmkvManager.decodeServerAffiliationInfo(it)?.downloadStability ?: 0.0 }
+                .thenBy { MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis ?: Long.MAX_VALUE }
+        )
+        if (sorted != current) MmkvManager.encodeServerList(sorted.toMutableList(), VERIFIED_GROUP_ID)
+        _refreshTick.update { it + 1 }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -307,7 +440,7 @@ object HealthyConnect {
 
     /** Starts the full update/test/sort process (the small button under Connect). */
     fun startMaintenance() {
-        if (!attached || maintenanceActive.value) return
+        if (!attached || maintenanceActive.value || verifiedDownloadActive.get()) return
         scope.launch {
             val healthy = withContext(Dispatchers.IO) { MmkvManager.decodeServerList(HEALTHY_GROUP_ID).toList() }
             ensureMaintenance(healthy, full = true)
@@ -351,7 +484,10 @@ object HealthyConnect {
     }
 
     private fun startSelection() {
-        val gen = synchronized(lock) { ++selectionGen }
+        val gen = synchronized(lock) {
+            if (verifiedDownloadActive.get()) return
+            ++selectionGen
+        }
         selectionJob?.cancel()
         selectionJob = scope.launch {
             _state.update { it.copy(selecting = true, error = null, notice = null) }
@@ -622,7 +758,7 @@ object HealthyConnect {
      */
     private fun ensureMaintenance(healthy: List<String>, full: Boolean) {
         synchronized(lock) {
-            if (maintenanceJob?.isActive == true) return
+            if (verifiedDownloadActive.get() || maintenanceJob?.isActive == true) return
             maintenanceHealthy = healthy.toHashSet()
             results.value = emptyMap()
             profileCache.clear()

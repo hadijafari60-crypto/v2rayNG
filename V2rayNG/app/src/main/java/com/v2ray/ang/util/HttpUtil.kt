@@ -22,6 +22,12 @@ import java.net.URI
 import java.net.URL
 import java.util.concurrent.TimeUnit
 
+data class BoundedDownloadResult(
+    val bytesReceived: Int,
+    val durationMillis: Long,
+    val ttfbMillis: Long,
+)
+
 object HttpUtil {
 
     /**
@@ -284,6 +290,65 @@ object HttpUtil {
                     null
                 }
             }
+        }
+    }
+
+
+    /**
+     * Downloads at most [maxBytes] through a local SOCKS5 proxy.
+     * The response and stream are always closed; OkHttp enforces a hard call timeout.
+     */
+    @Throws(IOException::class)
+    fun downloadThroughSocks(
+        url: String,
+        socksPort: Int,
+        maxBytes: Int,
+        timeoutMs: Int,
+    ): BoundedDownloadResult {
+        require(socksPort in 1..65535) { "Invalid SOCKS port" }
+        require(maxBytes > 0) { "maxBytes must be positive" }
+        require(timeoutMs > 0) { "timeoutMs must be positive" }
+
+        val client = OkHttpClient.Builder()
+            .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(LOOPBACK, socksPort)))
+            .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Accept-Encoding", "identity")
+            .header("Connection", "close")
+            .build()
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+
+        client.newCall(request).execute().use { response ->
+            val ttfbMillis = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            if (response.code != 200) {
+                throw IOException("Download endpoint returned HTTP ${response.code}")
+            }
+            val body = response.body ?: throw IOException("Download response has no body")
+            val bodyStartedAt = android.os.SystemClock.elapsedRealtime()
+            var received = 0
+            body.byteStream().use { input ->
+                val buffer = ByteArray(8 * 1024)
+                while (received < maxBytes) {
+                    val count = input.read(buffer, 0, minOf(buffer.size, maxBytes - received))
+                    if (count < 0) break
+                    if (count == 0) continue
+                    received += count
+                }
+            }
+            val durationMillis =
+                (android.os.SystemClock.elapsedRealtime() - bodyStartedAt).coerceAtLeast(1L)
+            if (received < maxBytes) {
+                throw IOException("Download response ended before the requested byte limit")
+            }
+            return BoundedDownloadResult(received, durationMillis, ttfbMillis)
         }
     }
 

@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.TrafficStatsUiState
 import com.v2ray.ang.extension.toSpeedString
@@ -89,6 +90,9 @@ data class HomePickItem(
     val guid: String,
     val remarks: String,
     val delayMillis: Long,
+    val downloadSpeedMbps: Double = 0.0,
+    val downloadStability: Double = 0.0,
+    val downloadTestedAt: Long = 0L,
 )
 
 /** Reads the selected server straight from storage so the screen never shows a stale name. */
@@ -125,15 +129,28 @@ fun loadHealthyTop(limit: Int): List<HomePickItem> =
 fun loadVerifiedTop(limit: Int): List<HomePickItem> =
     MmkvManager.decodeServerList(HealthyConnect.VERIFIED_GROUP_ID)
         .mapNotNull { guid ->
-            val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+            val info = MmkvManager.decodeServerAffiliationInfo(guid) ?: return@mapNotNull null
+            val delay = info.testDelayMillis
             if (delay <= 0L) return@mapNotNull null
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
             if (profile.description?.startsWith(HealthyConnect.VERIFIED_PENDING_PREFIX) == true) {
                 return@mapNotNull null
             }
-            HomePickItem(guid, profile.remarks, delay)
+            HomePickItem(
+                guid = guid,
+                remarks = profile.remarks,
+                delayMillis = delay,
+                downloadSpeedMbps = info.downloadSpeedMbps,
+                downloadStability = info.downloadStability,
+                downloadTestedAt = info.downloadTestedAt,
+            )
         }
-        .sortedBy { it.delayMillis }
+        .sortedWith(
+            compareByDescending<HomePickItem> { it.downloadTestedAt > 0L && it.downloadSpeedMbps > 0.0 }
+                .thenByDescending { it.downloadSpeedMbps }
+                .thenByDescending { it.downloadStability }
+                .thenBy { it.delayMillis }
+        )
         .take(limit)
 
 fun loadServerPickerTop(limit: Int): List<HomePickItem> =
@@ -234,6 +251,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val palette = homePalette()
+    val downloadTestState by HealthyConnect.verifiedDownloadState.collectAsStateWithLifecycle()
+    val verifiedRefreshTick by HealthyConnect.refreshTick.collectAsStateWithLifecycle()
     val connecting = healthyState.selecting && !isRunning
     val maintenanceRunning = healthyState.stage == HealthyStage.UPDATING_SUBSCRIPTIONS ||
             healthyState.stage == HealthyStage.TESTING_HEALTHY ||
@@ -243,6 +262,7 @@ fun HomeScreen(
     val message = healthyState.notice ?: errorText(healthyState.error)
     val messageIsError = healthyState.notice == null && healthyState.error != null
     var showServerPicker by remember { mutableStateOf(false) }
+    var showDownloadTestConfirm by remember { mutableStateOf(false) }
 
     val title = when {
         isRunning -> "Connected"
@@ -359,12 +379,14 @@ fun HomeScreen(
             healthyState.stage,
             healthyState.testedCount,
             healthyState.poolCount,
+            verifiedRefreshTick,
             selectedGuid,
         ) {
             loadServerPickerTop(5)
         }
+        val hasVerifiedCandidates = loadVerifiedTop(1).isNotEmpty()
         AlertDialog(
-            onDismissRequest = { showServerPicker = false },
+            onDismissRequest = { if (!downloadTestState.running) showServerPicker = false },
             title = {
                 Text(
                     "Choose a server",
@@ -388,22 +410,83 @@ fun HomeScreen(
                                 isSelected = item.guid == selectedGuid,
                                 palette = palette,
                                 onClick = {
-                                    showServerPicker = false
-                                    onSelectServer(item.guid)
+                                    if (!downloadTestState.running) {
+                                        showServerPicker = false
+                                        onSelectServer(item.guid)
+                                    }
                                 }
+                            )
+                        }
+                        if (hasVerifiedCandidates) {
+                            Spacer(Modifier.height(8.dp))
+                            TextButton(
+                                enabled = !downloadTestState.running && !HealthyConnect.isBusy(),
+                                onClick = { showDownloadTestConfirm = true }
+                            ) {
+                                Text("Manual deep speed test (up to 8 MiB)")
+                            }
+                        }
+                        if (downloadTestState.running) {
+                            LinearProgressIndicator(
+                                progress = if (downloadTestState.totalCount > 0) {
+                                    downloadTestState.testedCount.toFloat() / downloadTestState.totalCount.toFloat()
+                                } else 0f,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                "Testing ${downloadTestState.testedCount}/${downloadTestState.totalCount}: ${downloadTestState.currentServer}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(onClick = { HealthyConnect.cancelVerifiedDownloadTest() }) {
+                                Text("Cancel test")
+                            }
+                        } else if (downloadTestState.message != null) {
+                            Text(
+                                downloadTestState.message.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showServerPicker = false }) {
+                TextButton(
+                    enabled = !downloadTestState.running,
+                    onClick = { showServerPicker = false }
+                ) {
                     Text("Close", fontWeight = FontWeight.SemiBold)
                 }
             },
             shape = RoundedCornerShape(24.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         )
+        if (showDownloadTestConfirm) {
+            AlertDialog(
+                onDismissRequest = { showDownloadTestConfirm = false },
+                title = { Text("Run manual deep speed test?") },
+                text = {
+                    Text(
+                        "The test checks up to 8 Verified servers in sequence. " +
+                            "Each server receives two downloads capped at 512 KiB each. " +
+                            "Maximum payload is about 8 MiB, plus network overhead. " +
+                            "No automatic or periodic downloads will run."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showDownloadTestConfirm = false
+                        HealthyConnect.startVerifiedDownloadTest()
+                    }) { Text("Start test") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDownloadTestConfirm = false }) { Text("Not now") }
+                },
+                shape = RoundedCornerShape(24.dp),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        }
     }
 }
 
@@ -820,7 +903,16 @@ private fun ServerPickItem(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "${item.delayMillis} ms",
+                    text = if (item.downloadSpeedMbps > 0.0 && item.downloadTestedAt > 0L) {
+                        String.format(
+                            java.util.Locale.ROOT,
+                            "%.1f Mbps · %d ms",
+                            item.downloadSpeedMbps,
+                            item.delayMillis
+                        )
+                    } else {
+                        "${item.delayMillis} ms"
+                    },
                     color = palette.accent,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.labelMedium

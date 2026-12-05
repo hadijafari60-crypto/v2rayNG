@@ -500,6 +500,26 @@ object MmkvManager {
         serverAffStorage.encode(guid, JsonUtil.toJson(aff))
     }
 
+
+    /**
+     * Stores a successful, manually requested Verified download test without touching latency.
+     */
+    fun encodeServerDownloadResult(
+        guid: String,
+        speedMbps: Double,
+        stability: Double,
+        ttfbMillis: Long,
+        testedAt: Long,
+    ) {
+        if (guid.isBlank() || !speedMbps.isFinite() || speedMbps <= 0.0) return
+        val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
+        aff.downloadSpeedMbps = speedMbps
+        aff.downloadStability = stability.coerceIn(0.0, 1.0)
+        aff.downloadTtfbMillis = ttfbMillis.coerceAtLeast(0L)
+        aff.downloadTestedAt = testedAt.coerceAtLeast(0L)
+        serverAffStorage.encode(guid, JsonUtil.toJson(aff))
+    }
+
     /**
      * Clears all test delay results.
      *
