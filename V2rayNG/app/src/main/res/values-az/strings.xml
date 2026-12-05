@@ -598,4 +598,12 @@
     <string name="healthy_verified_manual_test_button">Əl ilə dərin sürət testi (10 MiB-dək)</string>
     <string name="healthy_verified_manual_test_details">Gecikmə sırası ilə ən çox 10 Verified server yoxlanılır və 5 server uğur qazanan kimi test dayandırılır. Hər server üçün hər biri maksimum 512 KiB olan iki yükləmə edilir (ümumilikdə təxminən 10 MiB-dək payload). 5-dən az server uğur qazansa, ayrıca fon doldurma prosesi əlavə olaraq ən çox 20 Healthy namizədini yoxlaya bilər (20 MiB-dək əlavə payload); şəbəkə xərcləri daxil deyil.</string>
     <string name="healthy_verified_empty_picker">Hələ dərin testdən keçmiş Verified server yoxdur. Healthy hovuzunu yaratmaq və namizədləri yoxlamaq üçün qoşulun.</string>
+    <string name="healthy_verified_wait_for_idle">Bağlantı seçimi və ya texniki xidmət bitənədək gözləyin.</string>
+    <string name="healthy_verified_manual_finished_refill">Əl ilə test %1$d serveri təsdiqlədi; fon doldurması başlayacaq.</string>
+    <string name="healthy_verified_manual_finished">Əl ilə test %1$d serveri təsdiqlədi.</string>
+    <string name="healthy_verified_manual_cancelled">Əl ilə dərin test ləğv edildi; əvvəlki Verified hovuzu saxlanıldı.</string>
+    <string name="healthy_verified_manual_failed">Əl ilə dərin test uğursuz oldu; əvvəlki Verified hovuzu saxlanıldı.</string>
+    <string name="healthy_verified_refill_finished">Fon Verified doldurması tamamlandı.</string>
+    <string name="healthy_verified_refill_cancelled">Fon Verified doldurması ləğv edildi; cari Verified hovuzu saxlanıldı.</string>
+    <string name="healthy_verified_refill_failed">Fon Verified doldurması uğursuz oldu; cari Verified hovuzu saxlanıldı.</string>
 </resources>
