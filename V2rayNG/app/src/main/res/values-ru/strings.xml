@@ -608,4 +608,6 @@
     <string name="healthy_verified_refill_finished">Фоновое пополнение Verified завершено.</string>
     <string name="healthy_verified_refill_cancelled">Фоновое пополнение Verified отменено; текущий пул Verified сохранён.</string>
     <string name="healthy_verified_refill_failed">Ошибка фонового пополнения Verified; текущий пул Verified сохранён.</string>
+    <string name="healthy_guard_using_backup">Все пять основных серверов Verified отказали. Выполнено переключение на резервный сервер: %1$s.</string>
+    <string name="healthy_guard_no_backup">Все пять основных серверов Verified отказали, доступного резервного сервера Verified нет.</string>
 </resources>
