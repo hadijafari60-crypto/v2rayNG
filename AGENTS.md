@@ -5,6 +5,7 @@ These instructions govern engineering work in this v2rayNG fork. The repository 
 ## 1. Authority, scope, and branch selection
 
 - This file is the canonical root engineering guide. Read it and every applicable scoped `AGENTS.md` before editing. A scoped guide adds constraints for its paths; where two rules conflict, follow the narrower scoped rule and retain all compatible root rules.
+- Read `V2rayNG/app/src/main/java/com/v2ray/ang/service/AGENTS.md` for `service/`, `service/` tests, and the service-adjacent paths named in that guide. Read `V2rayNG/app/src/main/java/com/v2ray/ang/ui/AGENTS.md` for `ui/` and UI tests when that file exists at the target ref. If a referenced scoped guide is missing, do not invent its contents; apply this root guide and report the missing guide if it affects the task.
 - Treat the branch explicitly identified by the user as the active project baseline. In this project, the current development baseline is `work/home-screen-clean-2026-12-02`; the Healthy Manager implementation branch is `work/healthy-manager-implementation-2026-12-05`.
 - Never use the fork's `master` or upstream `2dust/v2rayNG/master` as a merge, rebase, or code baseline unless the user explicitly requests it. Do not infer that a branch is obsolete because it diverges from master.
 - Before work, resolve the exact target branch and HEAD SHA from the repository. Read the current file contents from that ref; do not rely on remembered SHAs, earlier chat summaries, or stale local copies.
