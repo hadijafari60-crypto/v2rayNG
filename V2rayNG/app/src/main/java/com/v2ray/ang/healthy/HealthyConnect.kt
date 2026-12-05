@@ -1283,6 +1283,7 @@ object HealthyConnect {
                 if (newestGuid != null) {
                     profiles.remove(newestGuid)
                     newGuids.removeAt(newGuids.lastIndex)
+                    MmkvManager.removeServers(listOf(newestGuid), VERIFIED_GROUP_ID)
                 } else {
                     profiles.remove(profiles.keys.last())
                 }
