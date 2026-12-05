@@ -403,7 +403,7 @@ fun HomeScreen(
             text = {
                 if (topServers.isEmpty()) {
                     Text(
-                        "The Healthy group has no tested server yet. Press Connect once to build it.",
+                        stringResource(R.string.healthy_verified_empty_picker),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -429,7 +429,7 @@ fun HomeScreen(
                                 enabled = !downloadTestState.running && !HealthyConnect.isBusy(),
                                 onClick = { showDownloadTestConfirm = true }
                             ) {
-                                Text("Manual deep speed test (up to 8 MiB)")
+                                Text(stringResource(R.string.healthy_verified_manual_test_button))
                             }
                         }
                         if (downloadTestState.running) {
@@ -476,10 +476,7 @@ fun HomeScreen(
                 title = { Text("Run manual deep speed test?") },
                 text = {
                     Text(
-                        "The test checks up to 8 Verified servers in sequence. " +
-                            "Each server receives two downloads capped at 512 KiB each. " +
-                            "Maximum payload is about 8 MiB, plus network overhead. " +
-                            "No automatic or periodic downloads will run."
+                        stringResource(R.string.healthy_verified_manual_test_details)
                     )
                 },
                 confirmButton = {
