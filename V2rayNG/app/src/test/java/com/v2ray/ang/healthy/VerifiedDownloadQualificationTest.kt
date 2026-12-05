@@ -98,4 +98,59 @@ class HealthyGuardPolicyTest {
         assertFalse(HealthyGuardPolicy.shouldSwitch(false))
         assertFalse(HealthyGuardPolicy.shouldSwitch(null))
     }
+
+    @Test
+    fun selectsRemainingPickerCandidateBeforeAnyBackup() {
+        val candidates = (1..7).map { HealthyGuardCandidate("server-$it", "Server $it") }
+
+        val selection = HealthyGuardPolicy.selectNext(
+            currentGuid = "server-1",
+            orderedCandidates = candidates,
+            unavailableGuids = setOf("server-1"),
+        )
+
+        assertEquals("server-2", selection?.candidate?.guid)
+        assertFalse(requireNotNull(selection).isBackup)
+    }
+
+    @Test
+    fun selectsFirstBackupOnlyAfterAllPickerCandidatesAreUnavailable() {
+        val candidates = (1..7).map { HealthyGuardCandidate("server-$it", "Server $it") }
+
+        val selection = HealthyGuardPolicy.selectNext(
+            currentGuid = "server-1",
+            orderedCandidates = candidates,
+            unavailableGuids = (1..5).mapTo(HashSet()) { "server-$it" },
+        )
+
+        assertEquals("server-6", selection?.candidate?.guid)
+        assertTrue(requireNotNull(selection).isBackup)
+    }
+
+    @Test
+    fun skipsUnavailableAndCurrentCandidatesAndReturnsNullWhenExhausted() {
+        val candidates = (1..6).map { HealthyGuardCandidate("server-$it", "Server $it") }
+
+        val selection = HealthyGuardPolicy.selectNext(
+            currentGuid = "server-1",
+            orderedCandidates = candidates,
+            unavailableGuids = (1..6).mapTo(HashSet()) { "server-$it" },
+        )
+
+        assertNull(selection)
+    }
+
+    @Test
+    fun doesNotUseBackupWhileAnyPickerCandidateRemainsAvailable() {
+        val candidates = (1..8).map { HealthyGuardCandidate("server-$it", "Server $it") }
+
+        val selection = HealthyGuardPolicy.selectNext(
+            currentGuid = "server-1",
+            orderedCandidates = candidates,
+            unavailableGuids = setOf("server-1", "server-2", "server-3", "server-4"),
+        )
+
+        assertEquals("server-5", selection?.candidate?.guid)
+        assertFalse(requireNotNull(selection).isBackup)
+    }
 }
