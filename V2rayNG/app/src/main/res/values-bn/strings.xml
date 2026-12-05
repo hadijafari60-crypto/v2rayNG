@@ -596,4 +596,12 @@
     <string name="healthy_verified_manual_test_button">ম্যানুয়াল গভীর গতি পরীক্ষা (সর্বোচ্চ ১০ MiB)</string>
     <string name="healthy_verified_manual_test_details">বিলম্বের ক্রম অনুযায়ী সর্বোচ্চ ১০টি Verified সার্ভার পরীক্ষা করা হবে এবং ৫টি সফল হলেই পরীক্ষা থামবে। প্রতিটি সার্ভারে সর্বোচ্চ ৫১২ KiB করে দুটি ডাউনলোড হবে (মোট payload প্রায় ১০ MiB পর্যন্ত)। ৫টির কম সফল হলে আলাদা ব্যাকগ্রাউন্ড রিফিল সর্বোচ্চ ২০টি Healthy প্রার্থী পরীক্ষা করতে পারে (অতিরিক্ত payload প্রায় ২০ MiB পর্যন্ত); নেটওয়ার্কের অতিরিক্ত খরচ এতে অন্তর্ভুক্ত নয়।</string>
     <string name="healthy_verified_empty_picker">এখনও গভীর পরীক্ষায় উত্তীর্ণ কোনো Verified সার্ভার নেই। Healthy পুল তৈরি ও প্রার্থীদের যাচাই করতে সংযোগ করুন।</string>
+    <string name="healthy_verified_wait_for_idle">সংযোগ নির্বাচন বা রক্ষণাবেক্ষণ শেষ হওয়া পর্যন্ত অপেক্ষা করুন।</string>
+    <string name="healthy_verified_manual_finished_refill">ম্যানুয়াল পরীক্ষায় %1$dটি সার্ভার উত্তীর্ণ হয়েছে; ব্যাকগ্রাউন্ড রিফিল শুরু হবে।</string>
+    <string name="healthy_verified_manual_finished">ম্যানুয়াল পরীক্ষায় %1$dটি সার্ভার উত্তীর্ণ হয়েছে।</string>
+    <string name="healthy_verified_manual_cancelled">ম্যানুয়াল গভীর পরীক্ষা বাতিল হয়েছে; আগের Verified পুল রাখা হয়েছে।</string>
+    <string name="healthy_verified_manual_failed">ম্যানুয়াল গভীর পরীক্ষা ব্যর্থ হয়েছে; আগের Verified পুল রাখা হয়েছে।</string>
+    <string name="healthy_verified_refill_finished">ব্যাকগ্রাউন্ড Verified রিফিল সম্পন্ন হয়েছে।</string>
+    <string name="healthy_verified_refill_cancelled">ব্যাকগ্রাউন্ড Verified রিফিল বাতিল হয়েছে; বর্তমান Verified পুল রাখা হয়েছে।</string>
+    <string name="healthy_verified_refill_failed">ব্যাকগ্রাউন্ড Verified রিফিল ব্যর্থ হয়েছে; বর্তমান Verified পুল রাখা হয়েছে।</string>
 </resources>
