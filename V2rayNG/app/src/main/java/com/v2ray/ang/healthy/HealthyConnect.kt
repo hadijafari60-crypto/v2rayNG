@@ -1158,39 +1158,53 @@ object HealthyConnect {
                     ) || profile.description?.startsWith(VERIFIED_PENDING_PREFIX) == true
                 ) return@mapNotNull null
                 VerifiedCandidate(guid, profile, info.testDelayMillis)
-            }.distinctBy { it.profile.duplicateIdentity() }
+            }.sortedBy { it.guid != selected }
+                .distinctBy { it.profile.duplicateIdentity() }
         }
 
         val selectedQualified = currentQualified.firstOrNull { it.guid == selected }
+        val selectedIsStale = selected != null && selected in currentGuids && selectedQualified == null
+        val qualifiedLimit = VERIFIED_POOL_SIZE - if (selectedIsStale) 1 else 0
         val retained = buildList {
             selectedQualified?.let(::add)
             currentQualified.filterNot { it.guid == selected }
-                .take((VERIFIED_POOL_SIZE - size).coerceAtLeast(0))
+                .take((qualifiedLimit - size).coerceAtLeast(0))
                 .forEach(::add)
         }
-        val selectedStaleProfile = if (
-            selected != null && selected in currentGuids && retained.none { it.guid == selected }
-        ) {
+        val selectedStaleProfile = if (selectedIsStale && selected != null) {
             withContext(Dispatchers.IO) { MmkvManager.decodeServerConfig(selected) }
+                ?: throw IllegalStateException("Selected Verified profile is missing; preserving the existing pool")
         } else {
             null
         }
         val remainingSlots = (
             VERIFIED_POOL_SIZE - retained.size - if (selectedStaleProfile != null) 1 else 0
         ).coerceAtLeast(0)
-        if (remainingSlots == 0) return
 
         val excludedIdentities = retained.mapTo(HashSet()) { it.profile.duplicateIdentity() }
         selectedStaleProfile?.let { excludedIdentities.add(it.duplicateIdentity()) }
-        val candidates = withContext(Dispatchers.IO) {
-            collectVerifiedCandidates(excludedIdentities).take(VERIFIED_CANDIDATE_LIMIT)
+        val candidates = if (remainingSlots > 0) {
+            withContext(Dispatchers.IO) {
+                collectVerifiedCandidates(excludedIdentities).take(VERIFIED_CANDIDATE_LIMIT)
+            }
+        } else {
+            emptyList()
         }
-        if (candidates.isEmpty()) return
+        if (candidates.isEmpty()) {
+            val desired = retained.mapTo(HashSet()) { it.guid }
+            selected?.takeIf { selectedStaleProfile != null }?.let(desired::add)
+            if (currentGuids.toSet() != desired || currentGuids.size != desired.size) {
+                withContext(Dispatchers.IO) {
+                    publishVerifiedPool(retained, emptyList(), selectedStaleProfile)
+                }
+            }
+            return
+        }
 
         _state.update { it.copy(totalCount = it.totalCount + candidates.size) }
         val worker = VerifiedDownloadWorker(app)
         val qualified = ArrayList<QualifiedVerifiedCandidate>(remainingSlots)
-        for ((_, candidate) in candidates.withIndex()) {
+        for (candidate in candidates) {
             if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
             try {
                 val result = worker.test(candidate.guid)
@@ -1199,10 +1213,10 @@ object HealthyConnect {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: java.io.IOException) {
                 LogUtil.w(
                     AppConfig.TAG,
-                    "HealthyConnect: automatic Verified download test failed for ${candidate.guid}: ${e.message}",
+                    "HealthyConnect: automatic Verified candidate failed for ${candidate.guid}: ${e.message}",
                 )
             }
             _state.update {
@@ -1211,7 +1225,16 @@ object HealthyConnect {
             if (qualified.size >= remainingSlots) break
         }
 
-        if (qualified.isEmpty()) return
+        if (qualified.isEmpty()) {
+            val desired = retained.mapTo(HashSet()) { it.guid }
+            selected?.takeIf { selectedStaleProfile != null }?.let(desired::add)
+            if (currentGuids.toSet() != desired || currentGuids.size != desired.size) {
+                withContext(Dispatchers.IO) {
+                    publishVerifiedPool(retained, emptyList(), selectedStaleProfile)
+                }
+            }
+            return
+        }
         withContext(Dispatchers.IO) {
             publishVerifiedPool(retained, qualified, selectedStaleProfile)
         }
