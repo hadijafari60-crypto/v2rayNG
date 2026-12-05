@@ -1,188 +1,142 @@
-# v2rayNG agent guide
+# Repository Agent Instructions
 
-## Scope and precedence
+These instructions govern engineering work in this v2rayNG fork. The repository owner is the user; the user's explicit task requirements and accepted product decisions are authoritative, subject to platform, security, and legal constraints.
 
-This file applies to the entire repository. Read the applicable scoped guide before editing any
-listed path, including when the agent starts at the repository root:
+## 1. Authority, scope, and branch selection
 
-- Read `V2rayNG/app/src/main/java/com/v2ray/ang/service/AGENTS.md` for
-  `V2rayNG/app/src/main/java/com/v2ray/ang/service/`,
-  `V2rayNG/app/src/test/java/com/v2ray/ang/service/`, and these paths under
-  `V2rayNG/app/src/main/java/com/v2ray/ang/`: `core/CoreServiceManager.kt`,
-  `core/LauncherManager.kt`, `root/`, `contracts/ServiceControl.kt`,
-  `contracts/Tun2SocksControl.kt`, `handler/NotificationManager.kt`,
-  `helper/MessageHelper.kt`, and `helper/NotificationHelper.kt`.
-- Read `V2rayNG/app/src/main/java/com/v2ray/ang/ui/AGENTS.md` for
-  `V2rayNG/app/src/main/java/com/v2ray/ang/ui/` and
-  `V2rayNG/app/src/test/java/com/v2ray/ang/ui/`.
+- This file is the canonical root engineering guide. Read it and every applicable scoped `AGENTS.md` before editing. A scoped guide adds constraints for its paths; where two rules conflict, follow the narrower scoped rule and retain all compatible root rules.
+- Treat the branch explicitly identified by the user as the active project baseline. In this project, the current development baseline is `work/home-screen-clean-2026-12-02`; the Healthy Manager implementation branch is `work/healthy-manager-implementation-2026-12-05`.
+- Never use the fork's `master` or upstream `2dust/v2rayNG/master` as a merge, rebase, or code baseline unless the user explicitly requests it. Do not infer that a branch is obsolete because it diverges from master.
+- Before work, resolve the exact target branch and HEAD SHA from the repository. Read the current file contents from that ref; do not rely on remembered SHAs, earlier chat summaries, or stale local copies.
+- The user may explicitly authorize editing source, documentation, or instruction files on the current task branch. A dedicated instruction-only branch is not mandatory when the user explicitly asks to change instructions on the active task branch.
+- Keep changes focused on the requested task and necessary dependencies, tests, resources, or build updates. Do not perform unrelated refactors.
+- The user is the final product and repository decision-maker. Do not invent acceptance criteria or silently decide unresolved product behavior.
 
-Follow both guides in scoped paths. A scoped rule overrides a root rule only when they require
-incompatible actions; every other root rule remains active.
+## 2. Repository access and GitHub API fallback
 
-## Requirement language
+Use a local Git checkout when it is available and can reach the required remotes. A missing checkout, unavailable Git executable, or demonstrated network/DNS failure is a valid reason to use the connected GitHub API instead; do not stop useful work solely because local Git is unavailable.
 
-- `must`, `must not`, `only`, and `never` are mandatory. Only the current user request or linked
-  acceptance criteria can state an exception; agent inference cannot.
-- `Task scope` is the named files and behavior plus dependency, test, or build edits that a
-  compiler or required validation proves necessary. Every other change is outside scope.
-- `Changed behavior` includes direct and downstream build-time or runtime effects through callers,
-  consumers, storage, IPC, and resources.
-- `Supported` versions, ABIs, distributions, and locales are exactly those declared by
-  `V2rayNG/app/build.gradle.kts` and `.github/workflows/build.yml` inputs.
-- A behavior is `verified` only when its named check passed on branch HEAD. Otherwise list the
-  exact unrun check and blocker, and do not call the behavior verified.
+### Local Git path
 
-## Existing code is not a compliance baseline
+1. Confirm repository root, active branch, and clean/dirty working-tree state.
+2. Confirm remotes and fetch only the refs required for the user-selected baseline. Do not fetch or compare master merely because it is the default branch.
+3. Inspect the complete diff, relevant callers, tests, scoped instructions, and build configuration before editing.
+4. Before commit or push, inspect staged and unstaged diffs and run the applicable whitespace/error checks.
+5. Never discard user changes or overwrite unrelated worktree content.
 
-- These guides define the target state; they do not claim that this checkout, an older commit, or
-  another worktree complies. Existing code shows current behavior and is not permission to repeat
-  a pattern.
-- A `touched declaration` is any function, property, class, composable, resource entry, manifest
-  element, or Gradle block containing an added or removed line. Inspect it and every caller or
-  consumer whose contract changes against all applicable rules before editing.
-- Every new declaration and changed behavior must comply. Inspect a helper or pattern before
-  reusing it. Tests prove only their assertions; names, green builds, and prior approval prove
-  nothing else.
-- Do not repair unrelated violations. Fix a violation left on a task-changed execution path in the
-  same branch; if that would change behavior outside scope, request approval first. Report any
-  remaining violation that blocks required validation.
+### GitHub API fallback
 
-## Agent-guide synchronization and PR boundary
+When local Git cannot be used, perform the following steps through the connected GitHub repository tools:
 
-- `AGENTS.md` files are the only rule source. `CLAUDE.md`, `GEMINI.md`, and
-  `.github/copilot-instructions.md` are routing shims and must only load or point to applicable
-  `AGENTS.md` files.
-- Feature, fix, and release branches use instruction files from fetched `upstream/master` as their
-  baseline. If `upstream` is absent, run
-  `git remote add upstream https://github.com/2dust/v2rayNG.git`; otherwise require
-  `git remote get-url upstream` to print exactly that URL. Successfully run
-  `git fetch upstream master` before comparison. An agent-instruction branch uses its HEAD and
-  working diff as the proposal.
-- At task start and after each upstream merge or rebase, synchronize canonical instructions into
-  the worktree without deleting local-only text. Compare them with:
+1. Record the exact reason local Git is unavailable (for example, no checkout or a DNS failure). Do not claim that local Git commands were run.
+2. Resolve the target branch to its current commit SHA. Fetch the complete contents and blob SHAs of the root and applicable scoped `AGENTS.md` files, plus every relevant source, resource, test, and build file.
+3. Use the repository compare endpoint to compare the target branch with the user-designated base branch or exact base commit. Never substitute fork master or upstream master unless requested.
+4. Inspect the actual file contents and complete proposed patch. A filename list, commit title, search snippet, or prior summary is not a substitute for reading relevant content.
+5. Immediately before each write, re-fetch the target branch head and the target file's blob SHA. If either differs from the inspected state, stop, re-inspect, and rebuild the patch. Do not overwrite concurrent changes.
+6. Write only the authorized paths, one file at a time when using the contents API. Supply the freshly fetched blob SHA for updates. Do not run writes to the same path concurrently.
+7. After each write, fetch the branch and file again. Verify the resulting content, blob SHA, commit SHA, and branch comparison. If verification fails or an unexpected file changed, stop and report it.
+8. API review does not prove a clean local worktree, staging state, `git diff --check`, or execution of local commands. Never claim those checks passed. For documentation-only API edits, review the entire returned content and patch manually and report that local whitespace validation was unavailable. For code edits, run required tests/builds in an available authorized environment or report each exact check as Not run with its blocker.
+9. If the API cannot expose enough content, compare state, or validation evidence to make the change safe, stop before writing and explain the precise limitation.
 
-  ```sh
-  git diff upstream/master -- ':(glob)**/AGENTS.md' ':(glob)**/CLAUDE.md' ':(glob)**/GEMINI.md' .github/copilot-instructions.md
-  ```
+GitHub API fallback is a supported workflow, not a reason to weaken review, testing, scope control, or post-write verification.
 
-  After synchronization, every displayed difference must be inside a local-only block. If a branch
-  predates the files, keep copied versions untracked or unstaged; acquire tracked copies only by
-  merging or rebasing their upstream commit.
-- User-, machine-, worktree-, and temporary text is local-only. Put it in `AGENTS.md` between
-  visible lines `LOCAL INSTRUCTIONS - START` and `LOCAL INSTRUCTIONS - END`.
-  Unless the task targets agent instructions, treat every pre-existing instruction-file difference
-  as local-only.
-- Keep local-only text unstaged and uncommitted. Never use `git add .`, `git add -A`, or
-  `git commit -a` in that worktree. Stage task paths explicitly; never delete, restore, or overwrite
-  local instructions to clean the worktree.
-- Before each commit, push, or PR update outside agent-instruction scope, run both commands. Both
-  must print no paths; otherwise stop and remove the instruction change from the staged or branch
-  diff without altering its working copy.
+## 3. Permissions and repository safety
 
-  ```sh
-  git diff --cached --name-only -- ':(glob)**/AGENTS.md' ':(glob)**/CLAUDE.md' ':(glob)**/GEMINI.md' .github/copilot-instructions.md
-  git diff --name-only upstream/master...HEAD -- ':(glob)**/AGENTS.md' ':(glob)**/CLAUDE.md' ':(glob)**/GEMINI.md' .github/copilot-instructions.md
-  ```
+- An explicit user request authorizes the action it describes. Do not treat access to a tool or permission for one task as blanket authorization for unrelated destructive or external actions.
+- Do not change repository settings, branch protection, secrets, signing, release/publishing configuration, CI permissions, or workflow definitions unless the user explicitly requests that category of change.
+- Do not trigger manual CI/workflow dispatch, publish releases, merge pull requests, or force-push unless explicitly requested.
+- Never expose tokens, passwords, signing keys, private keys, credentials, full proxy URLs, or private exported configurations in logs, commits, or responses.
+- Never use Docker in this project workflow.
+- Preserve user work. Never use destructive reset/clean/checkout operations against unreviewed changes.
 
-- Commit instruction files only for a task explicitly limited to agent instructions. The branch
-  and PR may contain only `AGENTS.md` and necessary routing-shim changes; name agent instructions
-  in the PR title and state that exclusive scope in the body.
+## 4. Project architecture and compatibility
 
-## Project boundaries
+- The Android project is under `V2rayNG/`. It uses Kotlin, Gradle Kotlin DSL, Jetpack Compose, Material 3, coroutines, and AndroidX lifecycle.
+- Read dependency versions from `V2rayNG/gradle/libs.versions.toml`, SDK levels and flavor configuration from `V2rayNG/app/build.gradle.kts`, and CI build inputs from `.github/workflows/build.yml`. Do not guess or hardcode toolchain versions.
+- `AngApplication` initializes MMKV, app locales, WorkManager, defaults, and theme state. Persist application data through the existing `MmkvManager` or `SettingsManager` ownership; do not introduce a parallel preferences store for data they own.
+- Respect ownership boundaries: `core/` owns native configuration and core lifecycle; `handler/` owns application/data operations; `service/` owns Android services; `ui/` owns Compose screens, components, and ViewModels. Extend the existing owner when it already owns the same data or lifecycle.
+- Shared lifecycle/configuration changes must preserve VPN, proxy-only, and root modes. Change one mode only when the task requires it and gate the behavior so other modes remain intact.
+- `AndroidLibXrayLite` is native-core source. `V2rayNG/app/libs/libv2ray.aar` and HEV libraries are generated inputs. Do not modify or commit generated native artifacts unless the task explicitly upgrades the native dependency; identify source revision and validate all declared ABIs.
+- Use stable server GUIDs and group IDs for persistence, asynchronous work, and UI state. Never use list positions or adapter indices as identity.
+- Do disk, network, package-manager, native, bitmap, and CPU-intensive work off the main thread. Tie asynchronous work to a named lifecycle/ViewModel owner and cancel it when the owner ends or newer work supersedes it.
+- Put all visible and accessibility strings in Android resources. Update every locale declared by `androidResources.localeFilters` for changed keys; preserve placeholders, plurals, and formatting tags.
+- Persisted, serialized, routing, import, and export fields require backward-compatible migration and regression coverage before rename/removal. Multi-record writes must complete together or roll back partial state on failure.
+- Log recoverable failures through `LogUtil` with operation, mode/component, non-secret stable ID when available, and exception. Redact all credentials and private configuration.
+- Before adding a helper, manager, repository, constant, or state holder, search the existing owner and callers. Create a new abstraction only when ownership or lifetime is genuinely distinct.
 
-- The Android project is under `V2rayNG/` and uses Kotlin, Gradle Kotlin DSL, Compose, Material 3,
-  coroutines, and AndroidX lifecycle. Read dependency versions from
-  `V2rayNG/gradle/libs.versions.toml`, SDK levels from `V2rayNG/app/build.gradle.kts`, and CI tools
-  from `.github/workflows/build.yml`; never copy those numbers into a guide.
-- `AngApplication` initializes MMKV, app locales, WorkManager, defaults, and theme state. Persist
-  application data through `MmkvManager` or `SettingsManager`; do not create `SharedPreferences`
-  or another path for data they own.
-- `core/` owns native configuration and lifecycle, `handler/` data and application operations,
-  `service/` Android services, and `ui/` Compose activities, components, and ViewModels. Put new
-  code in its owner unless a scoped guide names a narrower owner.
-- Shared lifecycle and configuration code must retain VPN, proxy-only, and root-mode branches.
-  Change one mode only when task scope names it; gate the change and preserve the other modes.
-- `AndroidLibXrayLite` is native-core source. `V2rayNG/app/libs/libv2ray.aar` and the HEV libraries
-  are generated inputs; do not modify or commit them unless task scope upgrades a native dependency.
-  Such a PR must identify the source revision and verify every app-declared ABI.
+## 5. Healthy Manager product requirements
 
-## Build and validation
+Use `V2rayNG/HEALTHY_MANAGER.md` as the detailed current-vs-target specification. The following accepted requirements are binding; do not describe them as implemented until code and validation prove it.
 
-Before building a clean checkout, initialize submodules recursively and reproduce the HEV and AAR
-steps in `.github/workflows/build.yml`. The AAR revision must match the `AndroidLibXrayLite` gitlink
-from `git ls-tree HEAD AndroidLibXrayLite`. Take build-tool versions from that workflow and
-`V2rayNG/gradle/libs.versions.toml`.
+### Verified pool and qualification
 
-Run Gradle from `V2rayNG/`, using `gradlew.bat` in Windows PowerShell or `./gradlew` on POSIX. Use
-the Play Store debug variant unless task scope names another distribution.
+- Healthy is the discovery pool; Verified contains only candidates that passed the full deep-download qualification.
+- Verified pool maximum is 10. Remove duplicate connection identities and consider Healthy candidates in ascending latency order.
+- Both bounded download samples must succeed. Average throughput must be at least 5 Mbps and stability `min(sample1, sample2) / max(sample1, sample2)` must be at least 0.70.
+- Store average TTFB and test timestamp. There is no approved TTFB pass/fail threshold.
+- Each automatic build/refill run may attempt at most 20 candidates and stops when the pool reaches 10 qualified entries or candidates/attempts are exhausted.
+- Initial build and maintenance/refill use the same deep qualification; latency-only admission is insufficient.
+- Stage results before publication. A failed or interrupted operation must preserve the previous usable Verified pool and the active selected profile. Do not publish partial stale results.
+- Replace a weaker Verified entry only when a newly qualified candidate is objectively better under an approved deterministic ranking policy. The exact precedence among throughput, stability, TTFB, and latency remains unresolved; do not invent it or implement a guessed ordering.
+- Do not switch the active server merely because pool ranking changes.
 
-Apply every matching validation rule:
+### Manual deep test and refill
 
-- Documentation only: run `git diff --check`; no Gradle task is required.
-- Kotlin/Java production code: run the test class that asserts each changed behavior, then
-  `:app:testPlaystoreDebugUnitTest` and `:app:compilePlaystoreDebugKotlin`.
-- Resources, manifest, Gradle, dependencies, or native packaging: run
-  `:app:assemblePlaystoreDebug`.
-- F-Droid only: replace `Playstore` with `Fdroid`. Run both variants when shared code branches on a
-  flavor, `BuildConfig.DISTRIBUTION`, or a flavor-specific resource or dependency.
-- Android service lifecycle, framework callback, native interaction, permission, accessibility,
-  focus, or state restoration: also run an emulator or physical-device check.
+- Manual deep test considers at most the 10 current Verified candidates, ordered by ascending latency.
+- Stop immediately after 5 candidates pass; otherwise exhaust the available candidates, up to 10 attempts.
+- A completed run with fewer than 5 passers keeps only actual passers; never fill vacancies with untested Healthy entries.
+- Each attempt uses two bounded samples of up to 512 KiB each. Maximum payload is approximately 10 MiB for 10 attempts, plus DNS/TLS/HTTP/protocol overhead.
+- If the manual result is below 5, end the manual operation and start a separate background refill from Healthy using the same deep qualification.
+- Stage manual results and publish only after normal completion. Cancellation/system failure must preserve the previous pool.
 
-Add or update JUnit tests under `V2rayNG/app/src/test/java/` for changed deterministic logic. Report
-an unavailable required check under the exact label `Not run`, with its command or scenario and
-reason. A compile or assembled APK does not verify runtime behavior.
+### Picker, Guard, and operations
 
-There is no enforced Kotlin formatter. Preserve local indentation and import order. Do not change
-whitespace outside touched declarations or reorder imports except as the diff requires.
+- Picker shows at most the top 5 qualified Verified entries; up to 5 remaining entries are backups. Do not fall back to untested Healthy entries.
+- First failed active-server probe does not switch. Wait 20 seconds and probe the same server again. If it recovers, stay on it.
+- Switch after a second confirmed failure only when underlying validated internet is available. If underlying internet is unavailable, do not mark the server bad or switch unnecessarily.
+- Ordinary failover uses the current five-entry picker set. After it is exhausted, notify the user with deduplication/cooldown and choose the first usable qualified Verified backup.
+- Respect manual server selection. Guard must not override a user-selected server outside the defined failure-confirmation path.
+- Guard, manual test, automatic refill, and maintenance must coordinate ownership, cancellation, timeouts, resource cleanup, and late-result attribution.
+- Manual confirmation is up to about 10 MiB payload; one automatic run is up to about 20 MiB payload, plus network overhead. These are payload estimates, not total traffic caps.
+- Unresolved decisions must remain unresolved until the user approves them. In particular: exact deterministic ranking precedence, refill cadence/trigger, interaction between the existing minimum switch gap and the 20-second re-probe policy, and notification event identity/cooldown.
 
-## Repository-wide coding rules
+## 6. Build, tests, and validation
 
-- Keep the diff inside task scope; exclude unrelated refactors, upgrades, generated files,
-  translation cleanup, renames, and formatting-only changes.
-- Use server GUIDs and group IDs for persistence, asynchronous work, and UI state. Never use a
-  list index, adapter position, or paging position as server or group identity.
-- Run disk, network, package-manager, native, bitmap, and CPU-intensive work off the main thread.
-  Own each asynchronous operation with a named lifecycle or ViewModel scope and cancel it when the
-  owner ends or newer work supersedes it.
-- Put all visible and accessibility text in Android resources. Update every locale in
-  `androidResources.localeFilters` for each changed key, preserving placeholders, plurals, and
-  formatting tags.
-- Never rename or delete a persisted, serialized, routing, import, or export field without a
-  backward-compatible migration and a regression test reading the preceding released format.
-  Multi-record writes must complete together or restore/remove partial writes on every failure.
-- Log recoverable failures through `LogUtil`, including operation, mode/component, non-secret
-  stable ID when available, and exception. Never log credentials, full proxy URLs, private keys,
-  or exported configurations.
-- Before adding a constant, helper, manager, repository, or state holder, search its owner. Extend
-  an owner that controls the same data or lifecycle. Create a new abstraction only for different
-  ownership or lifetime, and state that distinction in code or the PR.
-- A platform workaround needs a comment naming its Android/API or vendor boundary, prevented
-  failure, and exact removal condition.
+Run Gradle from `V2rayNG/`, using `gradlew.bat` on Windows or `./gradlew` on POSIX. Use the Play Store debug variant unless the task names another distribution.
 
-## Deprecated, experimental, and version-gated APIs
+Before a clean build, initialize submodules recursively and reproduce the HEV/AAR preparation steps in `.github/workflows/build.yml`. The AAR revision must match the `AndroidLibXrayLite` gitlink in the target commit.
 
-- Introduce a deprecated API only for a supported-version fallback lacking the replacement, a
-  required deprecated callback/interface member, or a documented platform/vendor defect that
-  blocks acceptance criteria. The defect requires a test or linked upstream issue.
-- Isolate each permitted deprecated call in one compatibility function or adapter. Comment the
-  reason and an exact removal trigger. Use the stable API wherever available.
-- Scope `@Suppress("DEPRECATION")` or `@SuppressLint("<IssueId>")` to the containing expression or function.
-  Class scope is allowed only when every member implements the same required deprecated interface;
-  file, package, and module scope is forbidden. Never suppress permission, background-execution,
-  lifecycle, or security requirements.
-- Guard every API above `minSdk` by SDK or extension version in the same function, or use
-  `@RequiresApi` only when every entry point is guarded. Mark reusable guards
-  `@ChecksSdkIntAtLeast`. Lower versions must use an
-  existing API, return explicit unsupported status, or hide/disable the feature; never crash or
-  report false success.
-- Add or expand an experimental API only when no stable API meets named acceptance criteria, its
-  dependency is pinned in `libs.versions.toml`, a project-owned stable interface contains it and
-  excludes it from persisted data, IPC payloads, and public shared contracts, a regression test
-  covers it, and a comment names the opt-in marker and exact reevaluation condition.
-- Put `@OptIn` on the direct function/property, or on a class only when multiple members need it.
-  File and module opt-ins are forbidden. Existing experimental use outside scope does not permit a
-  new call site.
-- A preview/canary SDK or alpha dependency is allowed in production only when the request or linked
-  issue requires it. Keep a stable path for supported non-preview devices, gate by runtime API or
-  feature availability, and test both paths. After an API guard, opt-in, or lint suppression, run
-  `:app:lintPlaystoreDebug` and also `:app:lintFdroidDebug` when behavior differs by distribution.
+Apply the matching checks:
+
+- Documentation-only change: run `git diff --check` when local Git is available. Under API fallback, manually review the complete patch and state that `git diff --check` was Not run.
+- Kotlin/Java production change: run the targeted tests for changed behavior, then `:app:testPlaystoreDebugUnitTest` and `:app:compilePlaystoreDebugKotlin`.
+- Resources, manifest, Gradle, dependencies, or native packaging change: also run `:app:assemblePlaystoreDebug`.
+- F-Droid-only behavior: use the F-Droid variant. Run both variants when shared code branches on flavor, `BuildConfig.DISTRIBUTION`, or flavor-specific resources/dependencies.
+- Service lifecycle, framework callbacks, native interaction, permission, accessibility, focus, or state restoration: also validate on an emulator or physical device.
+- Add/update JUnit tests under `V2rayNG/app/src/test/java/` for deterministic logic. Tests must assert behavior, not merely names or implementation details.
+- A successful compile/APK build does not prove runtime behavior. Green CI does not replace device testing.
+- Report each unavailable check under the exact heading `Not run`, including command/scenario and reason. Never fabricate test, build, CI, or device results.
+
+There is no enforced Kotlin formatter. Preserve nearby indentation/import conventions; avoid unrelated whitespace or formatting changes.
+
+## 7. Deprecated, experimental, and platform APIs
+
+- Introduce deprecated APIs only for a supported-version fallback without a replacement, a required deprecated interface member, or a documented platform/vendor defect that blocks acceptance. Add a test or linked upstream issue for the defect.
+- Isolate permitted deprecated calls in a compatibility function/adapter with a comment stating the reason and exact removal trigger. Keep suppressions at the narrowest expression/function scope; file/package/module-wide suppressions are forbidden.
+- Guard APIs above `minSdk` at every entry point or use `@RequiresApi` only when all entry points are guarded. Lower versions must use a supported fallback, return explicit unsupported status, or hide/disable the feature; never crash or report false success.
+- Add/expand experimental APIs only when no stable API meets acceptance criteria, the dependency is pinned, use is contained behind a stable project-owned interface, regression tests cover both supported paths, and a comment states the opt-in marker and reevaluation condition. Keep `@OptIn` local to the direct declaration or owning class.
+- A preview/canary SDK or alpha dependency requires an explicit task requirement, a stable path for supported non-preview devices, runtime gating, and tests for both paths.
+- A platform workaround comment must name the Android/API or vendor boundary, the prevented failure, and the exact condition for removal.
+
+## 8. Required engineering report
+
+For substantive work, report concisely:
+- target repository, branch, and exact base/HEAD commit SHA;
+- goal and findings;
+- files changed and why;
+- important design decisions, assumptions, and unresolved questions;
+- commit SHA and link when a commit was created;
+- validation actually run, including CI and device status;
+- every required check not run and its blocker.
+
+Never claim a change, test, build, push, or verification succeeded without a confirming tool result.
