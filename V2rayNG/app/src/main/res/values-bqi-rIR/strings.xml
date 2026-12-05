@@ -593,4 +593,7 @@
     <string name="action_more">بیشتر</string>
     <string name="action_clear">پاک کردن</string>
     <string name="connection_connected_tv">منپیز هڌ</string>
+    <string name="healthy_verified_manual_test_button">آزمایش ژرف دستی سرعت (تا ۱۰ MiB)</string>
+    <string name="healthy_verified_manual_test_details">تا ۱۰ سرور Verified به ترتیب کمترین تأخیر آزمایش و با قبولی ۵ سرور، آزمایش فوراً بند می‌آید. از هر سرور دو بار و هر بار تا ۵۱۲ KiB دانلود می‌شود (در کل تا حدود ۱۰ MiB داده). اگر کمتر از ۵ سرور قبول شوند، یک کار جداگانه در پس‌زمینه ممکن است تا ۲۰ کاندیدای Healthy را آزمایش کند (تا حدود ۲۰ MiB دادهٔ اضافی)، جدا از سربار شبکه.</string>
+    <string name="healthy_verified_empty_picker">هنوز سرور Verified که آزمایش ژرف را بگذراند نیه. برای ساخت مخزن Healthy و آزمایش کاندیداها وصل بَو.</string>
 </resources>
