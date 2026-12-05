@@ -1,5 +1,7 @@
 package com.v2ray.ang.healthy
 
+import com.v2ray.ang.util.BoundedDownloadException
+
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
