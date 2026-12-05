@@ -47,5 +47,6 @@ class VerifiedDownloadQualificationTest {
     fun rejectsNonFiniteQualificationMetrics() {
         assertFalse(VerifiedDownloadQualification.isQualified(Double.POSITIVE_INFINITY, 1.0))
         assertFalse(VerifiedDownloadQualification.isQualified(5.0, Double.NaN))
+        assertFalse(VerifiedDownloadQualification.isQualified(5.0, 1.01))
     }
 }
