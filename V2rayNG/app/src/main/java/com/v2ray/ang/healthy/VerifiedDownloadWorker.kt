@@ -38,6 +38,7 @@ internal object VerifiedDownloadEndpointPolicy {
     ): Boolean {
         if (sampleIndex != 1 || failure.bytesReceived != 0) return false
         return failure.phase == "connection" ||
+            failure.phase == "headers" ||
             (failure.phase == "http" && failure.httpStatus != null)
     }
 }
@@ -53,27 +54,31 @@ internal class VerifiedDownloadWorker(context: Context) {
     private suspend fun testOnIo(guid: String): VerifiedDownloadResult? {
         var phase = "profile"
         var endpoint = "cloudflare"
-        val profile = MmkvManager.decodeServerConfig(guid) ?: return null
-        if (profile.configType == EConfigType.CUSTOM || profile.configType.isComplexType()) return null
-
-        phase = "config"
-        val configResult = CoreConfigManager.getV2rayConfig4Speedtest(appContext, guid)
-        if (!configResult.status) {
-            throw IOException(configResult.errorMessage.ifBlank { "Unable to build candidate config" })
-        }
-
-        val socksPort = Utils.findRandomFreePort()
-        if (socksPort !in 1..65535) throw IOException("Unable to allocate local SOCKS port")
-        val configJson = JsonUtil.parseString(configResult.content)
-            ?.takeIf { it.isJsonObject }
-            ?.asJsonObject
-            ?: throw IOException("Candidate config is not a JSON object")
-        configureSocksInbound(configJson, socksPort)
-
-        CoreNativeManager.initCoreEnv(appContext)
-        val controller = CoreNativeManager.newCoreController(DownloadTestCoreCallback())
         var primaryFailure: Throwable? = null
+        var stopController: (() -> Unit)? = null
         try {
+            val profile = MmkvManager.decodeServerConfig(guid) ?: return null
+            if (profile.configType == EConfigType.CUSTOM || profile.configType.isComplexType()) return null
+
+            phase = "config"
+            val configResult = CoreConfigManager.getV2rayConfig4Speedtest(appContext, guid)
+            if (!configResult.status) {
+                throw IOException(configResult.errorMessage.ifBlank { "Unable to build candidate config" })
+            }
+
+            val socksPort = Utils.findRandomFreePort()
+            if (socksPort !in 1..65535) throw IOException("Unable to allocate local SOCKS port")
+            val configJson = JsonUtil.parseString(configResult.content)
+                ?.takeIf { it.isJsonObject }
+                ?.asJsonObject
+                ?: throw IOException("Candidate config is not a JSON object")
+            configureSocksInbound(configJson, socksPort)
+
+            phase = "core_environment"
+            CoreNativeManager.initCoreEnv(appContext)
+            val controller = CoreNativeManager.newCoreController(DownloadTestCoreCallback())
+            stopController = { controller.stopLoop() }
+
             phase = "core_start"
             controller.startLoop(configJson.toString(), 0)
             if (!controller.isRunning) throw IOException("Temporary core failed to start")
@@ -138,7 +143,7 @@ internal class VerifiedDownloadWorker(context: Context) {
             throw IOException("Candidate $guid failed during $phase", e)
         } finally {
             try {
-                controller.stopLoop()
+                stopController?.invoke()
             } catch (cleanupFailure: Exception) {
                 LogUtil.e(
                     AppConfig.TAG,
