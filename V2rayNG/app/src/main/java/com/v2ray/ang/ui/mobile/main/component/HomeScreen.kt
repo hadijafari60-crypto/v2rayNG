@@ -428,9 +428,11 @@ fun HomeScreen(
                         }
                         if (downloadTestState.running) {
                             LinearProgressIndicator(
-                                progress = if (downloadTestState.totalCount > 0) {
-                                    downloadTestState.testedCount.toFloat() / downloadTestState.totalCount.toFloat()
-                                } else 0f,
+                                progress = {
+                                    if (downloadTestState.totalCount > 0) {
+                                        downloadTestState.testedCount.toFloat() / downloadTestState.totalCount.toFloat()
+                                    } else 0f
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
