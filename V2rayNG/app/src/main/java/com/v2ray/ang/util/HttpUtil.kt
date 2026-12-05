@@ -4,12 +4,16 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.AppConfig.LOOPBACK
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.dto.UrlContentRequest
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Credentials
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.net.IDN
@@ -299,7 +303,7 @@ object HttpUtil {
      * The response and stream are always closed; OkHttp enforces a hard call timeout.
      */
     @Throws(IOException::class)
-    fun downloadThroughSocks(
+    suspend fun downloadThroughSocks(
         url: String,
         socksPort: Int,
         maxBytes: Int,
@@ -326,29 +330,54 @@ object HttpUtil {
             .build()
         val startedAt = android.os.SystemClock.elapsedRealtime()
 
-        client.newCall(request).execute().use { response ->
-            val ttfbMillis = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
-            if (response.code != 200) {
-                throw IOException("Download endpoint returned HTTP ${response.code}")
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+
+            fun complete(result: Result<BoundedDownloadResult>) {
+                client.connectionPool.evictAll()
+                client.dispatcher.executorService.shutdown()
+                continuation.resumeWith(result)
             }
-            val body = response.body ?: throw IOException("Download response has no body")
-            val bodyStartedAt = android.os.SystemClock.elapsedRealtime()
-            var received = 0
-            body.byteStream().use { input ->
-                val buffer = ByteArray(8 * 1024)
-                while (received < maxBytes) {
-                    val count = input.read(buffer, 0, minOf(buffer.size, maxBytes - received))
-                    if (count < 0) break
-                    if (count == 0) continue
-                    received += count
+
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    complete(Result.failure(e))
                 }
-            }
-            val durationMillis =
-                (android.os.SystemClock.elapsedRealtime() - bodyStartedAt).coerceAtLeast(1L)
-            if (received < maxBytes) {
-                throw IOException("Download response ended before the requested byte limit")
-            }
-            return BoundedDownloadResult(received, durationMillis, ttfbMillis)
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        Result.success(response.use {
+                            val ttfbMillis =
+                                (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                            if (it.code != 200) {
+                                throw IOException("Download endpoint returned HTTP ${it.code}")
+                            }
+                            val body = it.body ?: throw IOException("Download response has no body")
+                            val bodyStartedAt = android.os.SystemClock.elapsedRealtime()
+                            var received = 0
+                            body.byteStream().use { input ->
+                                val buffer = ByteArray(8 * 1024)
+                                while (received < maxBytes) {
+                                    val count = input.read(buffer, 0, minOf(buffer.size, maxBytes - received))
+                                    if (count < 0) break
+                                    if (count == 0) continue
+                                    received += count
+                                }
+                            }
+                            val durationMillis =
+                                (android.os.SystemClock.elapsedRealtime() - bodyStartedAt).coerceAtLeast(1L)
+                            if (received < maxBytes) {
+                                throw IOException("Download response ended before the requested byte limit")
+                            }
+                            BoundedDownloadResult(received, durationMillis, ttfbMillis)
+                        })
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                    complete(result)
+                }
+            })
         }
     }
 

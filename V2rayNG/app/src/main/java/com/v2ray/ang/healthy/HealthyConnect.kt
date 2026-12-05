@@ -1089,28 +1089,32 @@ object HealthyConnect {
         }
         if (!hasSubscriptions) return true
 
-        val job = scope.async(Dispatchers.IO) {
-            try {
-                AngConfigManager.updateConfigViaSubAll()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.TAG, "HealthyConnect: subscription update failed", e)
-                null
+        return coroutineScope {
+            // Keep the subscription update as a child of maintenance. Cancelling maintenance must
+            // also cancel this network operation instead of leaving it running in the app scope.
+            val job = async(Dispatchers.IO) {
+                try {
+                    AngConfigManager.updateConfigViaSubAll()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    LogUtil.e(AppConfig.TAG, "HealthyConnect: subscription update failed", e)
+                    null
+                }
             }
+            // A timed-out update must not continue in the background while duplicate cleanup starts.
+            val result = withTimeoutOrNull(UPDATE_TIMEOUT_MS) { job.await() }
+            if (result == null) {
+                job.cancel()
+                job.join()
+                return@coroutineScope false
+            }
+            if (result.configCount > 0) {
+                SettingsChangeManager.makeSetupGroupTab()
+                _refreshTick.update { it + 1 }
+            }
+            true
         }
-        // A timed-out update must not continue in the background while duplicate cleanup starts.
-        val result = withTimeoutOrNull(UPDATE_TIMEOUT_MS) { job.await() }
-        if (result == null) {
-            job.cancel()
-            job.join()
-            return false
-        }
-        if (result.configCount > 0) {
-            SettingsChangeManager.makeSetupGroupTab()
-            _refreshTick.update { it + 1 }
-        }
-        return true
     }
 
     /**

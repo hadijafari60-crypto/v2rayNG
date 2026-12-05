@@ -30,10 +30,10 @@ internal class VerifiedDownloadWorker(context: Context) {
 
     suspend fun test(guid: String): VerifiedDownloadResult? =
         withContext(Dispatchers.IO) {
-            testBlocking(guid)
+            testOnIo(guid)
         }
 
-    private fun testBlocking(guid: String): VerifiedDownloadResult? {
+    private suspend fun testOnIo(guid: String): VerifiedDownloadResult? {
         val profile = MmkvManager.decodeServerConfig(guid) ?: return null
         if (profile.configType == EConfigType.CUSTOM || profile.configType.isComplexType()) return null
 
