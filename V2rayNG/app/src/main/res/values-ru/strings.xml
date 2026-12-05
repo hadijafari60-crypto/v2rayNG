@@ -600,4 +600,12 @@
     <string name="healthy_verified_manual_test_button">Ручной глубокий тест скорости (до 10 МиБ)</string>
     <string name="healthy_verified_manual_test_details">Проверяются до 10 серверов Verified в порядке задержки; тест сразу останавливается после 5 успешных результатов. Для каждого сервера выполняются две загрузки размером до 512 КиБ каждая (до 10 МиБ полезных данных суммарно). Если успешно проходят менее 5 серверов, отдельное фоновое пополнение может проверить до 20 кандидатов Healthy (ещё до 20 МиБ полезных данных), без учёта сетевых накладных расходов.</string>
     <string name="healthy_verified_empty_picker">Пока нет серверов Verified, прошедших глубокую проверку. Подключитесь, чтобы создать пул Healthy и проверить кандидатов.</string>
+    <string name="healthy_verified_wait_for_idle">Дождитесь завершения выбора подключения или обслуживания.</string>
+    <string name="healthy_verified_manual_finished_refill">Ручной тест прошли %1$d серверов; будет запущено фоновое пополнение.</string>
+    <string name="healthy_verified_manual_finished">Ручной тест прошли %1$d серверов.</string>
+    <string name="healthy_verified_manual_cancelled">Глубокий ручной тест отменён; предыдущий пул Verified сохранён.</string>
+    <string name="healthy_verified_manual_failed">Глубокий ручной тест завершился ошибкой; предыдущий пул Verified сохранён.</string>
+    <string name="healthy_verified_refill_finished">Фоновое пополнение Verified завершено.</string>
+    <string name="healthy_verified_refill_cancelled">Фоновое пополнение Verified отменено; текущий пул Verified сохранён.</string>
+    <string name="healthy_verified_refill_failed">Ошибка фонового пополнения Verified; текущий пул Verified сохранён.</string>
 </resources>
