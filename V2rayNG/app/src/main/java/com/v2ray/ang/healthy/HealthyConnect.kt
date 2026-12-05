@@ -977,6 +977,7 @@ object HealthyConnect {
         return MmkvManager.decodeServerList(HEALTHY_GROUP_ID)
             .mapNotNull { guid ->
                 val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+                if (profile.configType.isComplexType()) return@mapNotNull null
                 val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
                 if (delay <= 0L) return@mapNotNull null
                 Triple(guid, profile, delay)
