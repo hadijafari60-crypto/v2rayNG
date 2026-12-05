@@ -228,6 +228,14 @@ class VerifiedDownloadEndpointPolicyTest {
         )
         assertTrue(VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(1, unavailable))
 
+        val missingBody = BoundedDownloadException(
+            bytesReceived = 0,
+            elapsedMillis = 250,
+            phase = "headers",
+            httpStatus = 200,
+        )
+        assertTrue(VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(1, missingBody))
+
         val bodyAlreadyStarted = BoundedDownloadException(
             bytesReceived = 1,
             elapsedMillis = 300,
