@@ -605,4 +605,6 @@
     <string name="healthy_verified_refill_finished">Background Verified refill finished.</string>
     <string name="healthy_verified_refill_cancelled">Background Verified refill cancelled; the current Verified pool was kept.</string>
     <string name="healthy_verified_refill_failed">Background Verified refill failed; the current Verified pool was kept.</string>
+    <string name="healthy_guard_using_backup">All five primary Verified servers failed. Switched to backup: %1$s.</string>
+    <string name="healthy_guard_no_backup">All five primary Verified servers failed. No healthy Verified backup is available.</string>
 </resources>
