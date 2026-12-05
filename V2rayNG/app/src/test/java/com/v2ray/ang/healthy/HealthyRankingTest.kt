@@ -118,3 +118,77 @@ class VerifiedRankingTest {
         assertEquals(listOf("a", "m", "z"), result.map { it.guid })
     }
 }
+    @Test
+    fun replacesTheWeakestNonSelectedEntryOnlyWhenCandidateRanksHigher() {
+        val entries = listOf(
+            server("active", speed = 5.5),
+            server("middle", speed = 8.0),
+            server("weakest", speed = 6.0),
+        )
+
+        assertEquals(
+            "weakest",
+            VerifiedRanking.replacementTarget(
+                entries = entries,
+                candidate = server("new", speed = 9.0),
+                protectedGuid = "active",
+            ),
+        )
+    }
+
+    @Test
+    fun neverReplacesTheSelectedActiveEntryEvenWhenItIsWeakest() {
+        val entries = listOf(
+            server("active", speed = 5.5),
+            server("strong", speed = 10.0),
+        )
+
+        assertEquals(
+            null,
+            VerifiedRanking.replacementTarget(
+                entries = entries,
+                candidate = server("new", speed = 6.0),
+                protectedGuid = "active",
+            ),
+        )
+    }
+
+    @Test
+    fun doesNotReplaceAnEntryWhenCandidateIsNotStrictlyBetter() {
+        val entries = listOf(server("incumbent", speed = 8.0))
+
+        assertEquals(
+            null,
+            VerifiedRanking.replacementTarget(
+                entries = entries,
+                candidate = server("new", speed = 8.0),
+                protectedGuid = null,
+            ),
+        )
+    }
+
+    @Test
+    fun replacementUsesTheApprovedSecondaryRankingCriteria() {
+        val entries = listOf(server("weakest", speed = 8.0, stability = 0.75))
+        val betterStability = server("candidate", speed = 8.0, stability = 0.90)
+
+        assertEquals(
+            "weakest",
+            VerifiedRanking.replacementTarget(entries, betterStability, protectedGuid = null),
+        )
+    }
+
+    @Test
+    fun unqualifiedCandidateCannotReplaceAQualifiedEntry() {
+        val entries = listOf(server("incumbent", speed = 8.0))
+
+        assertEquals(
+            null,
+            VerifiedRanking.replacementTarget(
+                entries = entries,
+                candidate = server("unqualified", speed = 4.9),
+                protectedGuid = null,
+            ),
+        )
+    }
+

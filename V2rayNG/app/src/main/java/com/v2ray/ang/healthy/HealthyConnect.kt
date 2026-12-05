@@ -1318,16 +1318,39 @@ object HealthyConnect {
         val guid: String,
         val profile: ProfileItem,
         val delayMillis: Long,
-    )
+        val averageSpeedMbps: Double = Double.NaN,
+        val stability: Double = Double.NaN,
+        val ttfbMillis: Long = Long.MAX_VALUE,
+        val testedAt: Long = 0L,
+    ) {
+        fun ranked(guidOverride: String = guid) = VerifiedRankedServer(
+            guid = guidOverride,
+            averageSpeedMbps = averageSpeedMbps,
+            stability = stability,
+            ttfbMillis = ttfbMillis,
+            delayMillis = delayMillis,
+            testedAt = testedAt,
+        )
+    }
 
     private data class QualifiedVerifiedCandidate(
         val candidate: VerifiedCandidate,
         val result: VerifiedDownloadResult,
-    )
+        val verifiedGuid: String = candidate.guid,
+    ) {
+        fun ranked() = VerifiedRankedServer(
+            guid = verifiedGuid,
+            averageSpeedMbps = result.speedMbps,
+            stability = result.stability,
+            ttfbMillis = result.averageTtfbMillis,
+            delayMillis = candidate.delayMillis,
+            testedAt = result.testedAt,
+        )
+    }
 
     /**
-     * Fills only vacant Verified slots. Existing qualified entries are retained until an approved
-     * replacement-ranking policy exists; a latency-only candidate can never enter this pool.
+     * Deep-tests Healthy candidates. Vacancies are filled first; when the pool starts full,
+     * a candidate may replace only the weakest non-selected entry it strictly outranks.
      */
     private suspend fun refreshVerifiedPool(): Boolean {
         if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
@@ -1351,37 +1374,45 @@ object HealthyConnect {
                         info.downloadStability,
                     ) || profile.description?.startsWith(VERIFIED_PENDING_PREFIX) == true
                 ) return@mapNotNull null
-                VerifiedCandidate(guid, profile, info.testDelayMillis)
+                VerifiedCandidate(
+                    guid = guid,
+                    profile = profile,
+                    delayMillis = info.testDelayMillis,
+                    averageSpeedMbps = info.downloadSpeedMbps,
+                    stability = info.downloadStability,
+                    ttfbMillis = info.downloadTtfbMillis,
+                    testedAt = info.downloadTestedAt,
+                )
             }.sortedBy { it.guid != selected }
                 .distinctBy { it.profile.duplicateIdentity() }
         }
 
         val selectedQualified = currentQualified.firstOrNull { it.guid == selected }
         val selectedIsStale = selected != null && selected in currentGuids && selectedQualified == null
-        // Only qualified entries consume pool capacity. A stale selected profile is kept
-        // on disk for the active connection, but it is not a Verified pool member.
+        // Keep the active profile in the pool if it is qualified. Rank the remaining entries
+        // consistently and cap the staged starting pool at the accepted maximum.
+        val rankedByGuid = currentQualified.associateBy { it.guid }
         val retained = buildList {
             selectedQualified?.let(::add)
-            currentQualified.filterNot { it.guid == selected }
-                .take(VerifiedDownloadRunPolicy.remainingPoolSlots(size))
-                .forEach(::add)
-        }
+            VerifiedRanking.sort(
+                currentQualified.filterNot { it.guid == selected }.map { it.ranked() },
+            ).take(VerifiedDownloadRunPolicy.remainingPoolSlots(size)).forEach { ranked ->
+                rankedByGuid[ranked.guid]?.let(::add)
+            }
+        }.toMutableList()
         val selectedStaleProfile = if (selectedIsStale && selected != null) {
             withContext(Dispatchers.IO) { MmkvManager.decodeServerConfig(selected) }
                 ?: throw IllegalStateException("Selected Verified profile is missing; preserving the existing pool")
         } else {
             null
         }
-        val remainingSlots = VerifiedDownloadRunPolicy.remainingPoolSlots(retained.size)
 
-        val excludedIdentities = retained.mapTo(HashSet()) { it.profile.duplicateIdentity() }
+        // Exclude every existing qualified identity, not only the ten retained entries, so a
+        // duplicate from Healthy cannot re-enter under a new GUID during pool trimming.
+        val excludedIdentities = currentQualified.mapTo(HashSet()) { it.profile.duplicateIdentity() }
         selectedStaleProfile?.let { excludedIdentities.add(it.duplicateIdentity()) }
-        val candidates = if (remainingSlots > 0) {
-            withContext(Dispatchers.IO) {
-                collectVerifiedCandidates(excludedIdentities).take(VERIFIED_CANDIDATE_LIMIT)
-            }
-        } else {
-            emptyList()
+        val candidates = withContext(Dispatchers.IO) {
+            collectVerifiedCandidates(excludedIdentities).take(VERIFIED_CANDIDATE_LIMIT)
         }
         if (verifiedDownloadActive.get()) {
             _verifiedDownloadState.update {
@@ -1406,7 +1437,8 @@ object HealthyConnect {
 
         _state.update { it.copy(totalCount = it.totalCount + candidates.size) }
         val worker = VerifiedDownloadWorker(app)
-        val qualified = ArrayList<QualifiedVerifiedCandidate>(remainingSlots)
+        val qualified = ArrayList<QualifiedVerifiedCandidate>(VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE)
+        val poolWasFullAtStart = retained.size >= VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE
         for (candidate in candidates) {
             if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
             if (verifiedDownloadActive.get()) {
@@ -1415,7 +1447,29 @@ object HealthyConnect {
             try {
                 val result = worker.test(candidate.guid)
                 if (result != null) {
-                    qualified += QualifiedVerifiedCandidate(candidate, result)
+                    val staged = QualifiedVerifiedCandidate(
+                        candidate = candidate,
+                        result = result,
+                        verifiedGuid = Utils.getUuid(),
+                    )
+                    val stagedPool = buildList {
+                        retained.forEach { add(it.ranked()) }
+                        qualified.forEach { add(it.ranked()) }
+                    }
+                    if (stagedPool.size < VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE) {
+                        qualified += staged
+                    } else {
+                        val replacementGuid = VerifiedRanking.replacementTarget(
+                            entries = stagedPool,
+                            candidate = staged.ranked(),
+                            protectedGuid = selected,
+                        )
+                        if (replacementGuid != null) {
+                            retained.removeAll { it.guid == replacementGuid }
+                            qualified.removeAll { it.verifiedGuid == replacementGuid }
+                            qualified += staged
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1442,7 +1496,11 @@ object HealthyConnect {
                     it.copy(testedCount = it.testedCount + 1, currentServer = "")
                 }
             }
-            if (qualified.size >= remainingSlots) break
+            // A run that began with vacancies stops as soon as the ten slots are filled.
+            // A run that began full scans its bounded candidate set for objectively better replacements.
+            if (!poolWasFullAtStart &&
+                retained.size + qualified.size >= VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE
+            ) break
         }
 
         if (qualified.isEmpty()) {
@@ -1513,7 +1571,7 @@ object HealthyConnect {
 
         val newGuids = ArrayList<String>(qualified.size)
         qualified.forEach { item ->
-            val guid = Utils.getUuid()
+            val guid = item.verifiedGuid
             newGuids += guid
             profiles[guid] = item.candidate.profile.copy(
                 subscriptionId = VERIFIED_GROUP_ID,

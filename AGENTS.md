@@ -78,7 +78,7 @@ Use `V2rayNG/HEALTHY_MANAGER.md` as the detailed current-vs-target specification
 - Each automatic build/refill run may attempt at most 20 candidates and stops when the pool reaches 10 qualified entries or candidates/attempts are exhausted.
 - Initial build and maintenance/refill use the same deep qualification; latency-only admission is insufficient.
 - Stage results before publication. A failed or interrupted operation must preserve the previous usable Verified pool and the active selected profile. Do not publish partial stale results.
-- Replace a weaker Verified entry only when a newly qualified candidate is objectively better under an approved deterministic ranking policy. The exact precedence among throughput, stability, TTFB, and latency remains unresolved; do not invent it or implement a guessed ordering.
+- Replace a weaker non-selected Verified entry only when a newly qualified candidate strictly outranks it under the approved order: throughput descending, stability descending, TTFB ascending, latency ascending, then GUID ascending. Never replace the active selected entry solely because of ranking.
 - Do not switch the active server merely because pool ranking changes.
 
 ### Manual deep test and refill
@@ -99,7 +99,7 @@ Use `V2rayNG/HEALTHY_MANAGER.md` as the detailed current-vs-target specification
 - Respect manual server selection. Guard must not override a user-selected server outside the defined failure-confirmation path.
 - Guard, manual test, automatic refill, and maintenance must coordinate ownership, cancellation, timeouts, resource cleanup, and late-result attribution.
 - Manual confirmation is up to about 10 MiB payload; one automatic run is up to about 20 MiB payload, plus network overhead. These are payload estimates, not total traffic caps.
-- Unresolved decisions must remain unresolved until the user approves them. In particular: exact deterministic ranking precedence, refill cadence/trigger, interaction between the existing minimum switch gap and the 20-second re-probe policy, and notification event identity/cooldown.
+- Unresolved decisions must remain unresolved until the user approves them. In particular: refill cadence/trigger, interaction between the existing minimum switch gap and the 20-second re-probe policy, and notification event identity/cooldown. The deterministic Verified ranking precedence is approved and must not be treated as unresolved.
 
 ## 6. Build, tests, and validation
 
