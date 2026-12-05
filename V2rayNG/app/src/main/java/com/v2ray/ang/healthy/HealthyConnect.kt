@@ -124,8 +124,8 @@ object HealthyConnect {
     const val POOL_SIZE = 50
 
     private const val VERIFIED_CANDIDATE_LIMIT = 20
-    private const val VERIFIED_POOL_SIZE = 15
-    private const val VERIFIED_DOWNLOAD_CANDIDATE_LIMIT = 8
+    private const val VERIFIED_POOL_SIZE = 10
+    private const val VERIFIED_DOWNLOAD_CANDIDATE_LIMIT = 10
     private const val VERIFIED_IDLE_TIMEOUT_MS = 30_000L
     private const val VERIFIED_BATCH_TIMEOUT_MS = 5 * 60_000L
     private const val VERIFIED_MAX_RESENDS = 1
@@ -1102,7 +1102,7 @@ object HealthyConnect {
         _state.update { it.copy(totalCount = it.totalCount + candidates.size) }
         val worker = VerifiedDownloadWorker(app)
         val qualified = ArrayList<QualifiedVerifiedCandidate>(remainingSlots)
-        candidates.forEachIndexed { index, candidate ->
+        for ((_, candidate) in candidates.withIndex()) {
             if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
             try {
                 val result = worker.test(candidate.guid)
@@ -1120,7 +1120,7 @@ object HealthyConnect {
             _state.update {
                 it.copy(testedCount = (it.testedCount + 1).coerceAtMost(it.totalCount.coerceAtLeast(1)))
             }
-            if (qualified.size >= remainingSlots) return@forEachIndexed
+            if (qualified.size >= remainingSlots) break
         }
 
         if (qualified.isEmpty()) return
@@ -1182,7 +1182,6 @@ object HealthyConnect {
         val selected = MmkvManager.getSelectServer()
         if (selectedStaleProfile != null && selected != null) {
             profiles[selected] = selectedStaleProfile.copy(subscriptionId = VERIFIED_GROUP_ID)
-            MmkvManager.encodeServerTestDelayMillis(selected, 0L)
         }
 
         ensureVerifiedGroup()
@@ -1196,6 +1195,9 @@ object HealthyConnect {
         } catch (e: Exception) {
             MmkvManager.removeServers(newGuids, VERIFIED_GROUP_ID)
             throw e
+        }
+        if (selectedStaleProfile != null && selected != null) {
+            MmkvManager.encodeServerTestDelayMillis(selected, 0L)
         }
         _refreshTick.update { it + 1 }
     }
