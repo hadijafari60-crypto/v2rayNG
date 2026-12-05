@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - work/healthy-connect-on-upstream-2026-11-29
+      - work/healthy-manager-implementation-2026-12-05
   pull_request:
     branches:
       - master
