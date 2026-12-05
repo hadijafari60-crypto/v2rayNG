@@ -124,9 +124,9 @@ object HealthyConnect {
     const val VERIFIED_PENDING_PREFIX = "__verified_pending__:"
     const val POOL_SIZE = 50
 
-    private const val VERIFIED_CANDIDATE_LIMIT = 20
-    private const val VERIFIED_POOL_SIZE = 10
-    private const val VERIFIED_DOWNLOAD_CANDIDATE_LIMIT = 10
+    private const val VERIFIED_CANDIDATE_LIMIT = VerifiedDownloadRunPolicy.AUTOMATIC_MAX_ATTEMPTS
+    private const val VERIFIED_POOL_SIZE = VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE
+    private const val VERIFIED_DOWNLOAD_CANDIDATE_LIMIT = VerifiedDownloadRunPolicy.MANUAL_MAX_ATTEMPTS
     /** Daemon -> UI traffic snapshot. Chosen to stay clear of the upstream MSG_* values. */
     const val MSG_TRAFFIC_STATS_UPDATE = 9
 
@@ -268,7 +268,7 @@ object HealthyConnect {
                     totalCount = candidates.size,
                 )
                 val worker = VerifiedDownloadWorker(app)
-                val qualified = ArrayList<QualifiedVerifiedCandidate>(5)
+                val qualified = ArrayList<QualifiedVerifiedCandidate>(VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET)
 
                 for ((index, candidate) in candidates.withIndex()) {
                     if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
@@ -294,11 +294,11 @@ object HealthyConnect {
                     _verifiedDownloadState.update {
                         it.copy(testedCount = index + 1, currentServer = "")
                     }
-                    if (qualified.size == 5) break
+                    if (VerifiedDownloadRunPolicy.shouldStopManual(qualified.size, index + 1)) break
                 }
 
                 withContext(Dispatchers.IO) { publishManualVerifiedPool(qualified) }
-                refillNeeded = qualified.size < 5
+                refillNeeded = qualified.size < VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET
                 _verifiedDownloadState.update {
                     it.copy(
                         running = false,
