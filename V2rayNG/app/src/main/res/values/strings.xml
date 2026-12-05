@@ -597,4 +597,12 @@
     <string name="healthy_verified_manual_test_button">Manual deep speed test (up to 10 MiB)</string>
     <string name="healthy_verified_manual_test_details">Tests up to 10 Verified servers in latency order and stops as soon as 5 pass. Each candidate uses two downloads capped at 512 KiB each (up to about 10 MiB payload). If fewer than 5 pass, a separate background refill may test up to 20 Healthy candidates (up to about 20 MiB additional payload), plus network overhead.</string>
     <string name="healthy_verified_empty_picker">No deep-qualified Verified servers are available yet. Connect to build the Healthy pool and qualify candidates.</string>
+    <string name="healthy_verified_wait_for_idle">Wait until connection selection or maintenance has finished.</string>
+    <string name="healthy_verified_manual_finished_refill">Manual test accepted %1$d servers; background refill will run.</string>
+    <string name="healthy_verified_manual_finished">Manual test accepted %1$d servers.</string>
+    <string name="healthy_verified_manual_cancelled">Manual deep test cancelled; the previous Verified pool was kept.</string>
+    <string name="healthy_verified_manual_failed">Manual deep test failed; the previous Verified pool was kept.</string>
+    <string name="healthy_verified_refill_finished">Background Verified refill finished.</string>
+    <string name="healthy_verified_refill_cancelled">Background Verified refill cancelled; the current Verified pool was kept.</string>
+    <string name="healthy_verified_refill_failed">Background Verified refill failed; the current Verified pool was kept.</string>
 </resources>
