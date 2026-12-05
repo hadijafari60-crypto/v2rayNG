@@ -247,6 +247,7 @@ object HealthyConnect {
         }
 
         verifiedDownloadJob = scope.launch {
+            var refillNeeded = false
             try {
                 val candidates = withContext(Dispatchers.IO) {
                     MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
@@ -255,80 +256,167 @@ object HealthyConnect {
                             if (profile.configType == com.v2ray.ang.enums.EConfigType.CUSTOM ||
                                 profile.configType.isComplexType()
                             ) return@mapNotNull null
-                            val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
-                            if (delay <= 0L) return@mapNotNull null
-                            Triple(guid, profile.remarks, delay)
+                            val info = MmkvManager.decodeServerAffiliationInfo(guid)
+                                ?: return@mapNotNull null
+                            if (info.testDelayMillis <= 0L || info.downloadTestedAt <= 0L ||
+                                !VerifiedDownloadQualification.isQualified(
+                                    info.downloadSpeedMbps,
+                                    info.downloadStability,
+                                )
+                            ) return@mapNotNull null
+                            VerifiedCandidate(guid, profile, info.testDelayMillis)
                         }
-                        .sortedWith(compareBy<Triple<String, String, Long>> { it.third }.thenBy { it.first })
+                        .sortedWith(compareBy<VerifiedCandidate>({ it.delayMillis }, { it.guid }))
                         .take(VERIFIED_DOWNLOAD_CANDIDATE_LIMIT)
-                }
-                if (candidates.isEmpty()) {
-                    _verifiedDownloadState.value = VerifiedDownloadState(
-                        message = "No eligible Verified servers are available."
-                    )
-                    return@launch
                 }
 
                 _verifiedDownloadState.value = VerifiedDownloadState(
                     running = true,
                     totalCount = candidates.size,
-                    message = "Manual download test started."
+                    message = "Manual deep test started.",
                 )
                 val worker = VerifiedDownloadWorker(app)
-                candidates.forEachIndexed { index, candidate ->
-                    if (!isActive) throw CancellationException()
+                val qualified = ArrayList<QualifiedVerifiedCandidate>(5)
+
+                for ((index, candidate) in candidates.withIndex()) {
+                    if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
                     _verifiedDownloadState.update {
                         it.copy(
                             running = true,
-                            currentServer = candidate.second,
-                            message = "Testing ${index + 1}/${candidates.size}"
+                            currentServer = candidate.profile.remarks,
+                            message = "Testing ${index + 1}/${candidates.size}",
                         )
                     }
                     try {
-                        val result = worker.test(candidate.first)
+                        val result = worker.test(candidate.guid)
                         if (result != null) {
-                            MmkvManager.encodeServerDownloadResult(
-                                guid = candidate.first,
-                                speedMbps = result.speedMbps,
-                                stability = result.stability,
-                                ttfbMillis = result.averageTtfbMillis,
-                                testedAt = result.testedAt,
-                            )
+                            qualified += QualifiedVerifiedCandidate(candidate, result)
                         }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: Exception) {
-                        LogUtil.w(AppConfig.TAG, "HealthyConnect: manual download test failed for ${candidate.first}: ${e.message}")
+                    } catch (e: java.io.IOException) {
+                        LogUtil.w(
+                            AppConfig.TAG,
+                            "HealthyConnect: manual download candidate failed for ${candidate.guid}: ${e.message}",
+                        )
                     }
                     _verifiedDownloadState.update {
                         it.copy(testedCount = index + 1, currentServer = "")
                     }
+                    if (qualified.size == 5) break
                 }
-                sortVerifiedByDownloadResults()
+
+                withContext(Dispatchers.IO) { publishManualVerifiedPool(qualified) }
+                refillNeeded = qualified.size < 5
                 _verifiedDownloadState.update {
                     it.copy(
                         running = false,
                         currentServer = "",
-                        message = "Manual download test finished. Existing Verified servers were kept."
+                        message = if (refillNeeded) {
+                            "Manual test accepted ${qualified.size} servers; background refill will run."
+                        } else {
+                            "Manual test accepted 5 servers."
+                        },
                     )
                 }
             } catch (e: CancellationException) {
-                _refreshTick.update { it + 1 }
                 _verifiedDownloadState.update {
                     it.copy(running = false, currentServer = "", message = "Manual download test cancelled.")
                 }
                 throw e
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "HealthyConnect: manual download test failed", e)
-                _refreshTick.update { it + 1 }
                 _verifiedDownloadState.update {
                     it.copy(running = false, currentServer = "", message = "Manual download test failed; Verified was left unchanged.")
                 }
             } finally {
                 verifiedDownloadActive.set(false)
+                if (refillNeeded) startBackgroundVerifiedRefill()
             }
         }
         return true
+    }
+
+    /** Publishes only the manually re-qualified entries after the complete manual run succeeds. */
+    private fun publishManualVerifiedPool(qualified: List<QualifiedVerifiedCandidate>) {
+        val current = MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
+        val selected = MmkvManager.getSelectServer()
+        val qualifiedGuids = qualified.mapTo(HashSet()) { it.candidate.guid }
+        val profiles = LinkedHashMap<String, ProfileItem>()
+
+        qualified.forEach { item ->
+            profiles[item.candidate.guid] = item.candidate.profile.copy(
+                subscriptionId = VERIFIED_GROUP_ID,
+            )
+            MmkvManager.encodeServerDownloadResult(
+                guid = item.candidate.guid,
+                speedMbps = item.result.speedMbps,
+                stability = item.result.stability,
+                ttfbMillis = item.result.averageTtfbMillis,
+                testedAt = item.result.testedAt,
+            )
+            MmkvManager.encodeServerTestDelayMillis(
+                item.candidate.guid,
+                item.candidate.delayMillis,
+            )
+        }
+
+        val selectedStale = selected != null && selected in current && selected !in qualifiedGuids
+        if (selectedStale && selected != null) {
+            MmkvManager.decodeServerConfig(selected)?.let { profile ->
+                profiles[selected] = profile.copy(subscriptionId = VERIFIED_GROUP_ID)
+            }
+        }
+
+        if (profiles.isNotEmpty()) {
+            MmkvManager.saveServerProfiles(
+                profiles = profiles,
+                rawConfigs = emptyMap(),
+                subscriptionId = VERIFIED_GROUP_ID,
+                append = false,
+            )
+        } else {
+            MmkvManager.removeServers(current, VERIFIED_GROUP_ID)
+        }
+
+        if (selectedStale && selected != null) {
+            MmkvManager.encodeServerTestDelayMillis(selected, 0L)
+        }
+        _refreshTick.update { it + 1 }
+    }
+
+    /** Runs the automatic Healthy refill as a distinct operation after a short manual result. */
+    private fun startBackgroundVerifiedRefill() {
+        synchronized(lock) {
+            if (!attached || maintenanceActive.value || maintenanceJob?.isActive == true ||
+                !verifiedDownloadActive.compareAndSet(false, true)
+            ) return
+        }
+
+        verifiedDownloadJob = scope.launch {
+            _verifiedDownloadState.value = VerifiedDownloadState(
+                running = true,
+                message = "Background Verified refill started.",
+            )
+            try {
+                refreshVerifiedPool()
+                _verifiedDownloadState.update {
+                    it.copy(running = false, currentServer = "", message = "Background Verified refill finished.")
+                }
+            } catch (e: CancellationException) {
+                _verifiedDownloadState.update {
+                    it.copy(running = false, currentServer = "", message = "Background Verified refill cancelled.")
+                }
+                throw e
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "HealthyConnect: background Verified refill failed", e)
+                _verifiedDownloadState.update {
+                    it.copy(running = false, currentServer = "", message = "Background Verified refill failed.")
+                }
+            } finally {
+                verifiedDownloadActive.set(false)
+            }
+        }
     }
 
     fun cancelVerifiedDownloadTest() {
@@ -618,7 +706,7 @@ object HealthyConnect {
         var failures = 0
         delay(GUARD_FIRST_DELAY_MS)
         while (_running.value) {
-            if (_state.value.selecting || switching) {
+            if (_state.value.selecting || switching || maintenanceActive.value || verifiedDownloadActive.get()) {
                 delay(GUARD_INTERVAL_MS)
                 continue
             }
