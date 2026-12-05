@@ -602,4 +602,6 @@
     <string name="healthy_verified_refill_finished">背景 Verified 補充已完成。</string>
     <string name="healthy_verified_refill_cancelled">背景 Verified 補充已取消；已保留目前的 Verified 池。</string>
     <string name="healthy_verified_refill_failed">背景 Verified 補充失敗；已保留目前的 Verified 池。</string>
+    <string name="healthy_guard_using_backup">五台主要 Verified 伺服器皆無法使用。已切換至備援伺服器：%1$s。</string>
+    <string name="healthy_guard_no_backup">五台主要 Verified 伺服器皆無法使用，且沒有可用的 Verified 備援伺服器。</string>
 </resources>
