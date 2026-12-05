@@ -82,3 +82,20 @@ class VerifiedDownloadRunPolicyTest {
         assertEquals(5, VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET)
     }
 }
+
+class HealthyGuardPolicyTest {
+
+    @Test
+    fun staleProbeResultIsIgnoredAfterSelectionChanges() {
+        assertFalse(HealthyGuardPolicy.shouldApplyProbeResult("server-a", "server-b"))
+        assertFalse(HealthyGuardPolicy.shouldApplyProbeResult(null, "server-b"))
+        assertTrue(HealthyGuardPolicy.shouldApplyProbeResult("server-a", "server-a"))
+    }
+
+    @Test
+    fun failoverRequiresConfirmedValidatedUnderlyingInternet() {
+        assertTrue(HealthyGuardPolicy.shouldSwitch(true))
+        assertFalse(HealthyGuardPolicy.shouldSwitch(false))
+        assertFalse(HealthyGuardPolicy.shouldSwitch(null))
+    }
+}
