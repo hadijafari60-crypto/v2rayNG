@@ -363,9 +363,9 @@ object HealthyConnect {
 
         val selectedStale = selected != null && selected in current && selected !in qualifiedGuids
         if (selectedStale && selected != null) {
-            MmkvManager.decodeServerConfig(selected)?.let { profile ->
-                profiles[selected] = profile.copy(subscriptionId = VERIFIED_GROUP_ID)
-            }
+            val selectedProfile = MmkvManager.decodeServerConfig(selected)
+                ?: throw IllegalStateException("Selected Verified profile is missing; preserving the existing pool")
+            profiles[selected] = selectedProfile.copy(subscriptionId = VERIFIED_GROUP_ID)
         }
 
         if (profiles.isNotEmpty()) {
@@ -1297,12 +1297,19 @@ object HealthyConnect {
 
         ensureVerifiedGroup()
         try {
-            MmkvManager.saveServerProfiles(
-                profiles = profiles,
-                rawConfigs = emptyMap(),
-                subscriptionId = VERIFIED_GROUP_ID,
-                append = false,
-            )
+            if (profiles.isEmpty()) {
+                MmkvManager.removeServers(
+                    MmkvManager.decodeServerList(VERIFIED_GROUP_ID),
+                    VERIFIED_GROUP_ID,
+                )
+            } else {
+                MmkvManager.saveServerProfiles(
+                    profiles = profiles,
+                    rawConfigs = emptyMap(),
+                    subscriptionId = VERIFIED_GROUP_ID,
+                    append = false,
+                )
+            }
         } catch (e: Exception) {
             MmkvManager.removeServers(newGuids, VERIFIED_GROUP_ID)
             throw e
