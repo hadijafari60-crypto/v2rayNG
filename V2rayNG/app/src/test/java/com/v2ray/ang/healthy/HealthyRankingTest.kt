@@ -117,7 +117,6 @@ class VerifiedRankingTest {
         val result = VerifiedRanking.sort(listOf(server("z"), server("a"), server("m")))
         assertEquals(listOf("a", "m", "z"), result.map { it.guid })
     }
-}
     @Test
     fun replacesTheWeakestNonSelectedEntryOnlyWhenCandidateRanksHigher() {
         val entries = listOf(
@@ -191,4 +190,4 @@ class VerifiedRankingTest {
             ),
         )
     }
-
+}
