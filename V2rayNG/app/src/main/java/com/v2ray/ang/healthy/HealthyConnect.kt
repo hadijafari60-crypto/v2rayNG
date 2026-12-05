@@ -10,6 +10,7 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.RealPingResult
@@ -232,7 +233,7 @@ object HealthyConnect {
                 selectionJob?.isActive == true || !verifiedDownloadActive.compareAndSet(false, true)
             ) {
                 _verifiedDownloadState.update {
-                    it.copy(message = "Wait until connection selection or maintenance has finished.")
+                    it.copy(message = app.getString(R.string.healthy_verified_wait_for_idle))
                 }
                 return false
             }
@@ -265,7 +266,6 @@ object HealthyConnect {
                 _verifiedDownloadState.value = VerifiedDownloadState(
                     running = true,
                     totalCount = candidates.size,
-                    message = "Manual deep test started.",
                 )
                 val worker = VerifiedDownloadWorker(app)
                 val qualified = ArrayList<QualifiedVerifiedCandidate>(5)
@@ -276,7 +276,6 @@ object HealthyConnect {
                         it.copy(
                             running = true,
                             currentServer = candidate.profile.remarks,
-                            message = "Testing ${index + 1}/${candidates.size}",
                         )
                     }
                     try {
@@ -305,21 +304,21 @@ object HealthyConnect {
                         running = false,
                         currentServer = "",
                         message = if (refillNeeded) {
-                            "Manual test accepted ${qualified.size} servers; background refill will run."
+                            app.getString(R.string.healthy_verified_manual_finished_refill, qualified.size)
                         } else {
-                            "Manual test accepted 5 servers."
+                            app.getString(R.string.healthy_verified_manual_finished, qualified.size)
                         },
                     )
                 }
             } catch (e: CancellationException) {
                 _verifiedDownloadState.update {
-                    it.copy(running = false, currentServer = "", message = "Manual download test cancelled.")
+                    it.copy(running = false, currentServer = "", message = app.getString(R.string.healthy_verified_manual_cancelled))
                 }
                 throw e
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "HealthyConnect: manual download test failed", e)
                 _verifiedDownloadState.update {
-                    it.copy(running = false, currentServer = "", message = "Manual download test failed; Verified was left unchanged.")
+                    it.copy(running = false, currentServer = "", message = app.getString(R.string.healthy_verified_manual_failed))
                 }
             } finally {
                 verifiedDownloadActive.set(false)
@@ -382,22 +381,21 @@ object HealthyConnect {
         verifiedDownloadJob = scope.launch {
             _verifiedDownloadState.value = VerifiedDownloadState(
                 running = true,
-                message = "Background Verified refill started.",
             )
             try {
                 refreshVerifiedPool()
                 _verifiedDownloadState.update {
-                    it.copy(running = false, currentServer = "", message = "Background Verified refill finished.")
+                    it.copy(running = false, currentServer = "", message = app.getString(R.string.healthy_verified_refill_finished))
                 }
             } catch (e: CancellationException) {
                 _verifiedDownloadState.update {
-                    it.copy(running = false, currentServer = "", message = "Background Verified refill cancelled.")
+                    it.copy(running = false, currentServer = "", message = app.getString(R.string.healthy_verified_refill_cancelled))
                 }
                 throw e
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "HealthyConnect: background Verified refill failed", e)
                 _verifiedDownloadState.update {
-                    it.copy(running = false, currentServer = "", message = "Background Verified refill failed.")
+                    it.copy(running = false, currentServer = "", message = app.getString(R.string.healthy_verified_refill_failed))
                 }
             } finally {
                 verifiedDownloadActive.set(false)
