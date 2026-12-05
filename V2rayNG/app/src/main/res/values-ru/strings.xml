@@ -597,4 +597,7 @@
     <string name="action_more">Ещё</string>
     <string name="action_clear">Очистить</string>
     <string name="connection_connected_tv">Соединено</string>
+    <string name="healthy_verified_manual_test_button">Ручной глубокий тест скорости (до 10 МиБ)</string>
+    <string name="healthy_verified_manual_test_details">Проверяются до 10 серверов Verified в порядке задержки; тест сразу останавливается после 5 успешных результатов. Для каждого сервера выполняются две загрузки размером до 512 КиБ каждая (до 10 МиБ полезных данных суммарно). Если успешно проходят менее 5 серверов, отдельное фоновое пополнение может проверить до 20 кандидатов Healthy (ещё до 20 МиБ полезных данных), без учёта сетевых накладных расходов.</string>
+    <string name="healthy_verified_empty_picker">Пока нет серверов Verified, прошедших глубокую проверку. Подключитесь, чтобы создать пул Healthy и проверить кандидатов.</string>
 </resources>
