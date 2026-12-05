@@ -612,4 +612,6 @@
     <string name="healthy_verified_refill_finished">اكتمل إكمال Verified في الخلفية.</string>
     <string name="healthy_verified_refill_cancelled">أُلغي إكمال Verified في الخلفية؛ تم الاحتفاظ بالمجموعة الحالية.</string>
     <string name="healthy_verified_refill_failed">فشل إكمال Verified في الخلفية؛ تم الاحتفاظ بالمجموعة الحالية.</string>
+    <string name="healthy_guard_using_backup">تعذّر الوصول إلى خوادم Verified الأساسية الخمسة. تم التبديل إلى الخادم الاحتياطي: %1$s.</string>
+    <string name="healthy_guard_no_backup">تعذّر الوصول إلى خوادم Verified الأساسية الخمسة، ولا يتوفر خادم Verified احتياطي سليم.</string>
 </resources>
