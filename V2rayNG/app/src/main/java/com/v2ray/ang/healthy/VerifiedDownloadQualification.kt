@@ -42,3 +42,14 @@ internal object VerifiedDownloadQualification {
             stability in MIN_STABILITY..1.0 &&
             averageSpeedMbps >= MIN_AVERAGE_SPEED_MBPS
 }
+
+/** Bounded work policy shared by automatic build/refill and manual confirmation. */
+internal object VerifiedDownloadRunPolicy {
+    const val VERIFIED_POOL_SIZE = 10
+    const val AUTOMATIC_MAX_ATTEMPTS = 20
+    const val MANUAL_MAX_ATTEMPTS = 10
+    const val MANUAL_SUCCESS_TARGET = 5
+
+    fun shouldStopManual(acceptedCount: Int, attemptedCount: Int): Boolean =
+        acceptedCount >= MANUAL_SUCCESS_TARGET || attemptedCount >= MANUAL_MAX_ATTEMPTS
+}
