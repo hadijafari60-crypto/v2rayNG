@@ -11,6 +11,7 @@ import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
+import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +80,16 @@ internal class VerifiedDownloadWorker(context: Context) {
         } catch (e: CancellationException) {
             throw e
         } finally {
-            runCatching { controller.stopLoop() }
+            try {
+                controller.stopLoop()
+            } catch (e: Exception) {
+                LogUtil.e(
+                    AppConfig.TAG,
+                    "VerifiedDownloadWorker: failed to stop temporary core for $guid",
+                    e,
+                )
+                throw IllegalStateException("Failed to stop temporary core for $guid", e)
+            }
         }
     }
 

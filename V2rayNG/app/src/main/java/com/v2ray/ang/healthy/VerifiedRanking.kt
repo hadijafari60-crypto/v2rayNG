@@ -27,7 +27,9 @@ internal object VerifiedRanking {
             compareByDescending<VerifiedRankedServer> { it.isQualified }
                 .thenByDescending { it.averageSpeedMbps.takeIf { value -> value.isFinite() } ?: Double.NEGATIVE_INFINITY }
                 .thenByDescending { it.stability.takeIf { value -> value.isFinite() } ?: Double.NEGATIVE_INFINITY }
-                .thenBy { it.ttfbMillis.takeIf { value -> value > 0L } ?: Long.MAX_VALUE }
+                .thenBy { server ->
+                    server.ttfbMillis.takeIf { server.testedAt > 0L && it >= 0L } ?: Long.MAX_VALUE
+                }
                 .thenBy { it.delayMillis.takeIf { value -> value > 0L } ?: Long.MAX_VALUE }
                 .thenBy { it.guid }
         )

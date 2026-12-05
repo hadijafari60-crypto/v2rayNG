@@ -53,6 +53,10 @@ internal object VerifiedDownloadRunPolicy {
     fun shouldAttemptCandidate(isCustom: Boolean, isComplex: Boolean): Boolean =
         !isCustom && !isComplex
 
+    /** Counts only qualified entries; a preserved active-but-unqualified profile is not a pool slot. */
+    fun remainingPoolSlots(qualifiedCount: Int): Int =
+        (VERIFIED_POOL_SIZE - qualifiedCount.coerceAtLeast(0)).coerceAtLeast(0)
+
     fun shouldStopManual(acceptedCount: Int, attemptedCount: Int): Boolean =
         acceptedCount >= MANUAL_SUCCESS_TARGET || attemptedCount >= MANUAL_MAX_ATTEMPTS
 }

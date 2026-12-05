@@ -102,6 +102,17 @@ class VerifiedRankingTest {
     }
 
     @Test
+    fun treatsZeroTtfbAsAValidMeasuredValue() {
+        val result = VerifiedRanking.sort(
+            listOf(
+                server("slower-ttfb", ttfb = 100L),
+                server("zero-ttfb", ttfb = 0L),
+            )
+        )
+        assertEquals(listOf("zero-ttfb", "slower-ttfb"), result.map { it.guid })
+    }
+
+    @Test
     fun usesGuidAsFinalStableTieBreaker() {
         val result = VerifiedRanking.sort(listOf(server("z"), server("a"), server("m")))
         assertEquals(listOf("a", "m", "z"), result.map { it.guid })

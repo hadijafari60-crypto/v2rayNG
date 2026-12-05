@@ -81,6 +81,13 @@ class VerifiedDownloadRunPolicyTest {
         assertEquals(10, VerifiedDownloadRunPolicy.MANUAL_MAX_ATTEMPTS)
         assertEquals(5, VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET)
     }
+
+    @Test
+    fun remainingCapacityCountsOnlyQualifiedPoolEntries() {
+        assertEquals(1, VerifiedDownloadRunPolicy.remainingPoolSlots(9))
+        assertEquals(0, VerifiedDownloadRunPolicy.remainingPoolSlots(10))
+        assertEquals(0, VerifiedDownloadRunPolicy.remainingPoolSlots(11))
+    }
 }
 
 class HealthyGuardPolicyTest {

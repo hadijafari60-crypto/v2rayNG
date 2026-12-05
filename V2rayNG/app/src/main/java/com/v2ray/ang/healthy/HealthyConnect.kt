@@ -1305,11 +1305,12 @@ object HealthyConnect {
 
         val selectedQualified = currentQualified.firstOrNull { it.guid == selected }
         val selectedIsStale = selected != null && selected in currentGuids && selectedQualified == null
-        val qualifiedLimit = VERIFIED_POOL_SIZE - if (selectedIsStale) 1 else 0
+        // Only qualified entries consume pool capacity. A stale selected profile is kept
+        // on disk for the active connection, but it is not a Verified pool member.
         val retained = buildList {
             selectedQualified?.let(::add)
             currentQualified.filterNot { it.guid == selected }
-                .take((qualifiedLimit - size).coerceAtLeast(0))
+                .take(VerifiedDownloadRunPolicy.remainingPoolSlots(size))
                 .forEach(::add)
         }
         val selectedStaleProfile = if (selectedIsStale && selected != null) {
@@ -1318,9 +1319,7 @@ object HealthyConnect {
         } else {
             null
         }
-        val remainingSlots = (
-            VERIFIED_POOL_SIZE - retained.size - if (selectedIsStale) 1 else 0
-        ).coerceAtLeast(0)
+        val remainingSlots = VerifiedDownloadRunPolicy.remainingPoolSlots(retained.size)
 
         val excludedIdentities = retained.mapTo(HashSet()) { it.profile.duplicateIdentity() }
         selectedStaleProfile?.let { excludedIdentities.add(it.duplicateIdentity()) }
