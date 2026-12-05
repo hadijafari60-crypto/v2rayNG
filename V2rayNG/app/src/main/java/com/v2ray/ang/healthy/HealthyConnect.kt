@@ -368,8 +368,16 @@ object HealthyConnect {
                     it.copy(running = false, currentServer = "", message = app.getString(R.string.healthy_verified_manual_failed))
                 }
             } finally {
-                verifiedDownloadActive.set(false)
-                if (refillNeeded) startBackgroundVerifiedRefill()
+                if (refillNeeded) {
+                    // Hand off the operation slot atomically so selection or maintenance cannot
+                    // start between the manual test and its required background refill.
+                    synchronized(lock) {
+                        verifiedDownloadActive.set(false)
+                        startBackgroundVerifiedRefillLocked()
+                    }
+                } else {
+                    verifiedDownloadActive.set(false)
+                }
             }
         }
         return true
@@ -419,12 +427,12 @@ object HealthyConnect {
     }
 
     /** Runs the automatic Healthy refill as a distinct operation after a short manual result. */
-    private fun startBackgroundVerifiedRefill() {
-        synchronized(lock) {
-            if (!attached || switching || maintenanceActive.value || maintenanceJob?.isActive == true ||
-                !verifiedDownloadActive.compareAndSet(false, true)
-            ) return
-        }
+    /** Caller holds [lock] to make the manual-to-refill ownership handoff atomic. */
+    private fun startBackgroundVerifiedRefillLocked() {
+        if (!attached || switching || maintenanceActive.value || maintenanceJob?.isActive == true ||
+            selectionJob?.isActive == true ||
+            !verifiedDownloadActive.compareAndSet(false, true)
+        ) return
 
         verifiedDownloadJob = scope.launch {
             _verifiedDownloadState.value = VerifiedDownloadState(
