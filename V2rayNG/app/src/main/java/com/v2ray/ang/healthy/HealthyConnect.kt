@@ -1039,76 +1039,100 @@ object HealthyConnect {
 
     // ---------- the Verified group ----------
 
-    private data class VerifiedCandidate(val guid: String, val profile: ProfileItem)
-
-    private data class ScoredVerifiedCandidate(
+    private data class VerifiedCandidate(
         val guid: String,
-        val score: VerifiedScore,
+        val profile: ProfileItem,
+        val delayMillis: Long,
+    )
+
+    private data class QualifiedVerifiedCandidate(
+        val candidate: VerifiedCandidate,
+        val result: VerifiedDownloadResult,
     )
 
     /**
-     * Re-tests only copies of the fastest Healthy entries. The original Healthy profiles and their
-     * stored delay values are never passed to the repeated test service.
+     * Fills only vacant Verified slots. Existing qualified entries are retained until an approved
+     * replacement-ranking policy exists; a latency-only candidate can never enter this pool.
      */
     private suspend fun refreshVerifiedPool() {
-        val candidates = withContext(Dispatchers.IO) { collectVerifiedCandidates() }
-        if (candidates.isEmpty()) {
-            withContext(Dispatchers.IO) { clearVerifiedPool() }
-            return
+        val currentGuids = withContext(Dispatchers.IO) {
+            MmkvManager.decodeServerList(VERIFIED_GROUP_ID).toList()
+        }
+        val selected = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
+        val currentQualified = withContext(Dispatchers.IO) {
+            currentGuids.mapNotNull { guid ->
+                val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+                val info = MmkvManager.decodeServerAffiliationInfo(guid) ?: return@mapNotNull null
+                if (info.testDelayMillis <= 0L || info.downloadTestedAt <= 0L ||
+                    !VerifiedDownloadQualification.isQualified(
+                        info.downloadSpeedMbps,
+                        info.downloadStability,
+                    ) || profile.description?.startsWith(VERIFIED_PENDING_PREFIX) == true
+                ) return@mapNotNull null
+                VerifiedCandidate(guid, profile, info.testDelayMillis)
+            }.distinctBy { it.profile.duplicateIdentity() }
         }
 
-        val stagedProfiles = LinkedHashMap<String, ProfileItem>()
-        candidates.forEach { candidate ->
-            stagedProfiles[Utils.getUuid()] = candidate.profile.copy(
-                subscriptionId = VERIFIED_GROUP_ID,
-                description = VERIFIED_PENDING_PREFIX + candidate.profile.description.orEmpty(),
-                addedTime = System.currentTimeMillis(),
-            )
+        val selectedQualified = currentQualified.firstOrNull { it.guid == selected }
+        val retained = buildList {
+            selectedQualified?.let(::add)
+            currentQualified.filterNot { it.guid == selected }
+                .take((VERIFIED_POOL_SIZE - size).coerceAtLeast(0))
+                .forEach(::add)
         }
-        val candidateGuids = stagedProfiles.keys.toList()
-
-        withContext(Dispatchers.IO) {
-            ensureVerifiedGroup()
-            MmkvManager.saveServerProfiles(
-                stagedProfiles,
-                emptyMap(),
-                VERIFIED_GROUP_ID,
-                append = true,
-            )
+        val selectedStaleProfile = if (
+            selected != null && selected in currentGuids && retained.none { it.guid == selected }
+        ) {
+            withContext(Dispatchers.IO) { MmkvManager.decodeServerConfig(selected) }
+        } else {
+            null
         }
+        val remainingSlots = (
+            VERIFIED_POOL_SIZE - retained.size - if (selectedStaleProfile != null) 1 else 0
+        ).coerceAtLeast(0)
+        if (remainingSlots == 0) return
 
-        _state.update {
-            it.copy(totalCount = it.totalCount + candidateGuids.size * VerifiedScoring.REQUIRED_ROUNDS)
+        val excludedIdentities = retained.mapTo(HashSet()) { it.profile.duplicateIdentity() }
+        selectedStaleProfile?.let { excludedIdentities.add(it.duplicateIdentity()) }
+        val candidates = withContext(Dispatchers.IO) {
+            collectVerifiedCandidates(excludedIdentities).take(VERIFIED_CANDIDATE_LIMIT)
         }
+        if (candidates.isEmpty()) return
 
-        var published = false
-        try {
-            val samples = candidateGuids.associateWith { mutableListOf<Long>() }
-            repeat(VerifiedScoring.REQUIRED_ROUNDS) {
-                val round = runVerifiedRound(candidateGuids)
-                candidateGuids.forEach { guid ->
-                    samples.getValue(guid).add(round[guid] ?: -1L)
+        _state.update { it.copy(totalCount = it.totalCount + candidates.size) }
+        val worker = VerifiedDownloadWorker(app)
+        val qualified = ArrayList<QualifiedVerifiedCandidate>(remainingSlots)
+        candidates.forEachIndexed { index, candidate ->
+            if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
+            try {
+                val result = worker.test(candidate.guid)
+                if (result != null) {
+                    qualified += QualifiedVerifiedCandidate(candidate, result)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "HealthyConnect: automatic Verified download test failed for ${candidate.guid}: ${e.message}",
+                )
             }
-
-            val ranked = candidateGuids.mapNotNull { guid ->
-                val score = VerifiedScoring.evaluate(samples.getValue(guid)) ?: return@mapNotNull null
-                ScoredVerifiedCandidate(guid, score)
-            }.sortedWith(
-                compareBy<ScoredVerifiedCandidate>({ it.score.rankingScore }, { it.guid })
-            ).take(VERIFIED_POOL_SIZE)
-
-            withContext(Dispatchers.IO) { publishVerifiedPool(ranked) }
-            published = true
-        } finally {
-            if (!published) {
-                withContext(Dispatchers.IO) { removeUnpublishedVerifiedCandidates(candidateGuids) }
+            _state.update {
+                it.copy(testedCount = (it.testedCount + 1).coerceAtMost(it.totalCount.coerceAtLeast(1)))
             }
+            if (qualified.size >= remainingSlots) return@forEachIndexed
+        }
+
+        if (qualified.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            publishVerifiedPool(retained, qualified, selectedStaleProfile)
         }
     }
 
-    /** The top distinct, previously successful Healthy servers become candidates for deeper tests. */
-    private fun collectVerifiedCandidates(): List<VerifiedCandidate> {
+    /** Healthy candidates are distinct, latency-positive and always considered fastest first. */
+    private fun collectVerifiedCandidates(
+        excludedIdentities: Set<ProfileItem>,
+    ): List<VerifiedCandidate> {
         val seen = HashSet<ProfileItem>()
         return MmkvManager.decodeServerList(HEALTHY_GROUP_ID)
             .mapNotNull { guid ->
@@ -1116,12 +1140,64 @@ object HealthyConnect {
                 if (profile.configType.isComplexType()) return@mapNotNull null
                 val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
                 if (delay <= 0L) return@mapNotNull null
-                Triple(guid, profile, delay)
+                val identity = profile.duplicateIdentity()
+                if (identity in excludedIdentities || !seen.add(identity)) return@mapNotNull null
+                VerifiedCandidate(guid, profile, delay)
             }
-            .sortedWith(compareBy<Triple<String, ProfileItem, Long>>({ it.third }, { it.first }))
-            .filter { (_, profile, _) -> seen.add(profile.duplicateIdentity()) }
-            .take(VERIFIED_CANDIDATE_LIMIT)
-            .map { (guid, profile, _) -> VerifiedCandidate(guid, profile) }
+            .sortedWith(compareBy<VerifiedCandidate>({ it.delayMillis }, { it.guid }))
+    }
+
+    /**
+     * Replaces the group index only after every candidate result has been staged in memory. The
+     * selected old profile is retained but has its latency eligibility cleared if it did not pass.
+     */
+    private fun publishVerifiedPool(
+        retained: List<VerifiedCandidate>,
+        qualified: List<QualifiedVerifiedCandidate>,
+        selectedStaleProfile: ProfileItem?,
+    ) {
+        val profiles = LinkedHashMap<String, ProfileItem>()
+        retained.forEach { entry ->
+            profiles[entry.guid] = entry.profile.copy(subscriptionId = VERIFIED_GROUP_ID)
+        }
+
+        val newGuids = ArrayList<String>(qualified.size)
+        qualified.forEach { item ->
+            val guid = Utils.getUuid()
+            newGuids += guid
+            profiles[guid] = item.candidate.profile.copy(
+                subscriptionId = VERIFIED_GROUP_ID,
+                addedTime = System.currentTimeMillis(),
+            )
+            MmkvManager.encodeServerDownloadResult(
+                guid = guid,
+                speedMbps = item.result.speedMbps,
+                stability = item.result.stability,
+                ttfbMillis = item.result.averageTtfbMillis,
+                testedAt = item.result.testedAt,
+            )
+            MmkvManager.encodeServerTestDelayMillis(guid, item.candidate.delayMillis)
+        }
+
+        val selected = MmkvManager.getSelectServer()
+        if (selectedStaleProfile != null && selected != null) {
+            profiles[selected] = selectedStaleProfile.copy(subscriptionId = VERIFIED_GROUP_ID)
+            MmkvManager.encodeServerTestDelayMillis(selected, 0L)
+        }
+
+        ensureVerifiedGroup()
+        try {
+            MmkvManager.saveServerProfiles(
+                profiles = profiles,
+                rawConfigs = emptyMap(),
+                subscriptionId = VERIFIED_GROUP_ID,
+                append = false,
+            )
+        } catch (e: Exception) {
+            MmkvManager.removeServers(newGuids, VERIFIED_GROUP_ID)
+            throw e
+        }
+        _refreshTick.update { it + 1 }
     }
 
     private fun ensureVerifiedGroup() {
