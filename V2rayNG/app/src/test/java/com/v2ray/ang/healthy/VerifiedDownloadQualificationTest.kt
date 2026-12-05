@@ -94,9 +94,18 @@ class HealthyGuardPolicyTest {
 
     @Test
     fun failoverRequiresConfirmedValidatedUnderlyingInternet() {
-        assertTrue(HealthyGuardPolicy.shouldSwitch(true))
-        assertFalse(HealthyGuardPolicy.shouldSwitch(false))
-        assertFalse(HealthyGuardPolicy.shouldSwitch(null))
+        assertTrue(HealthyGuardPolicy.shouldSwitch(true, confirmedFailures = 2, requiredFailures = 2))
+        assertFalse(HealthyGuardPolicy.shouldSwitch(true, confirmedFailures = 1, requiredFailures = 2))
+        assertFalse(HealthyGuardPolicy.shouldSwitch(false, confirmedFailures = 2, requiredFailures = 2))
+        assertFalse(HealthyGuardPolicy.shouldSwitch(null, confirmedFailures = 2, requiredFailures = 2))
+    }
+
+    @Test
+    fun exhaustedPoolNoticeIsDeduplicatedPerEvent() {
+        assertTrue(HealthyGuardPolicy.shouldNotifyNoBackup(null, "pool-a"))
+        assertFalse(HealthyGuardPolicy.shouldNotifyNoBackup("pool-a", "pool-a"))
+        assertTrue(HealthyGuardPolicy.shouldNotifyNoBackup("pool-a", "pool-b"))
+        assertFalse(HealthyGuardPolicy.shouldNotifyNoBackup(null, ""))
     }
 
     @Test
