@@ -601,7 +601,15 @@ object HealthyConnect {
         }
         selectionJob?.cancel()
         selectionJob = scope.launch {
-            _state.update { it.copy(selecting = true, error = null, notice = null) }
+            val mayStart = synchronized(lock) {
+                if (switching || gen != selectionGen) {
+                    false
+                } else {
+                    _state.update { it.copy(selecting = true, error = null, notice = null) }
+                    true
+                }
+            }
+            if (!mayStart) return@launch
             try {
                 val healthy = withContext(Dispatchers.IO) {
                     MmkvManager.decodeServerList(HEALTHY_GROUP_ID).toList()
