@@ -1,6 +1,7 @@
 package com.v2ray.ang.healthy
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
@@ -10,16 +11,18 @@ class VerifiedDownloadQualificationTest {
     fun acceptsSamplesAtMinimumAverageSpeed() {
         val result = VerifiedDownloadQualification.evaluate(5.0, 5.0)
 
-        assertEquals(5.0, result?.averageSpeedMbps)
-        assertEquals(1.0, result?.stability)
+        val accepted = requireNotNull(result)
+        assertEquals(5.0, accepted.averageSpeedMbps, 0.000001)
+        assertEquals(1.0, accepted.stability, 0.000001)
     }
 
     @Test
     fun acceptsExactStabilityBoundary() {
         val result = VerifiedDownloadQualification.evaluate(7.0, 10.0)
 
-        assertEquals(8.5, result?.averageSpeedMbps)
-        assertEquals(0.70, result?.stability)
+        val accepted = requireNotNull(result)
+        assertEquals(8.5, accepted.averageSpeedMbps, 0.000001)
+        assertEquals(0.70, accepted.stability, 0.000001)
     }
 
     @Test
@@ -42,13 +45,7 @@ class VerifiedDownloadQualificationTest {
 
     @Test
     fun rejectsNonFiniteQualificationMetrics() {
-        assertEquals(
-            false,
-            VerifiedDownloadQualification.isQualified(Double.POSITIVE_INFINITY, 1.0),
-        )
-        assertEquals(
-            false,
-            VerifiedDownloadQualification.isQualified(5.0, Double.NaN),
-        )
+        assertFalse(VerifiedDownloadQualification.isQualified(Double.POSITIVE_INFINITY, 1.0))
+        assertFalse(VerifiedDownloadQualification.isQualified(5.0, Double.NaN))
     }
 }
