@@ -601,4 +601,7 @@
     <string name="action_more">المزيد</string>
     <string name="action_clear">مسح</string>
     <string name="connection_connected_tv">متصل</string>
+    <string name="healthy_verified_manual_test_button">اختبار سرعة عميق يدوي (حتى 10 MiB)</string>
+    <string name="healthy_verified_manual_test_details">يختبر ما يصل إلى 10 خوادم Verified حسب زمن الاستجابة، ويتوقف فور نجاح 5 خوادم. يُجرى تنزيلان لكل خادم، بحد أقصى 512 KiB لكل تنزيل (حتى نحو 10 MiB من البيانات). إذا نجح أقل من 5 خوادم، فقد تختبر عملية تعبئة منفصلة في الخلفية ما يصل إلى 20 مرشحًا من Healthy (حتى نحو 20 MiB إضافية)، دون احتساب حمل الشبكة الإضافي.</string>
+    <string name="healthy_verified_empty_picker">لا تتوفر بعد خوادم Verified اجتازت الاختبار العميق. اتصل لإنشاء مجموعة Healthy وتأهيل الخوادم المرشحة.</string>
 </resources>
