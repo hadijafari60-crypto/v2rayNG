@@ -66,13 +66,43 @@ enum class HealthyStage {
     STOPPED,
 }
 
+/** Candidate order is the same order exposed by the five-entry Verified picker. */
+internal data class HealthyGuardCandidate(
+    val guid: String,
+    val remarks: String,
+)
+
+internal data class HealthyGuardSelection(
+    val candidate: HealthyGuardCandidate,
+    val isBackup: Boolean,
+)
+
 /** Pure guard decisions that prevent stale probes and unverified failover. */
 internal object HealthyGuardPolicy {
+    const val PICKER_SIZE = 5
+
     fun shouldApplyProbeResult(probedServerGuid: String?, selectedServerGuid: String?): Boolean =
         !probedServerGuid.isNullOrBlank() && probedServerGuid == selectedServerGuid
 
     fun shouldSwitch(hasValidatedUnderlyingInternet: Boolean?): Boolean =
         hasValidatedUnderlyingInternet == true
+
+    fun selectNext(
+        currentGuid: String?,
+        orderedCandidates: List<HealthyGuardCandidate>,
+        unavailableGuids: Set<String>,
+    ): HealthyGuardSelection? {
+        val picker = orderedCandidates.take(PICKER_SIZE)
+        val primary = picker.firstOrNull {
+            it.guid != currentGuid && it.guid !in unavailableGuids
+        }
+        if (primary != null) return HealthyGuardSelection(primary, isBackup = false)
+
+        val backup = orderedCandidates.drop(PICKER_SIZE).firstOrNull {
+            it.guid != currentGuid && it.guid !in unavailableGuids
+        } ?: return null
+        return HealthyGuardSelection(backup, isBackup = true)
+    }
 }
 
 /**
@@ -741,7 +771,7 @@ object HealthyConnect {
                 delay(GUARD_INTERVAL_MS)
                 continue
             }
-            switchToNext()
+            switchToNext(probedServerGuid)
             delay(GUARD_AFTER_SWITCH_MS)
         }
         _state.update { it.copy(liveDelayMillis = 0) }
@@ -779,42 +809,87 @@ object HealthyConnect {
         }
     }
 
-    private suspend fun switchToNext() {
+    private suspend fun switchToNext(expectedCurrentGuid: String) {
+        if (switching) return
         switching = true
         try {
-            val current = MmkvManager.getSelectServer()
-            if (current != null) markBad(current)
+            val current = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
+            if (!HealthyGuardPolicy.shouldApplyProbeResult(expectedCurrentGuid, current) ||
+                _state.value.selecting || maintenanceActive.value || verifiedDownloadActive.get()
+            ) return
 
-            val next = withContext(Dispatchers.IO) { nextPoolServer(current) }
+            markBad(expectedCurrentGuid)
+            val next = withContext(Dispatchers.IO) { nextVerifiedServer(expectedCurrentGuid) }
             if (next != null) {
-                withContext(Dispatchers.IO) { MmkvManager.setSelectServer(next.first) }
+                val selected = withContext(Dispatchers.IO) {
+                    if (MmkvManager.getSelectServer() != expectedCurrentGuid) {
+                        false
+                    } else {
+                        MmkvManager.setSelectServer(next.candidate.guid)
+                        true
+                    }
+                }
+                if (!selected) return
+
                 lastSwitchAt = System.currentTimeMillis()
                 _selectionTick.update { it + 1 }
-                _state.update { it.copy(notice = "Switched to ${next.second.ifBlank { "the next server" }}") }
+                val notice = if (next.isBackup) {
+                    app.getString(
+                        R.string.healthy_guard_using_backup,
+                        next.candidate.remarks.ifBlank { next.candidate.guid },
+                    )
+                } else {
+                    "Switched to ${next.candidate.remarks.ifBlank { "the next server" }}"
+                }
+                _state.update { it.copy(notice = notice) }
                 LauncherManager.restartService(app)
             } else {
-                // No spare server in the pool: look for one and reconnect when it is found.
-                lastSwitchAt = System.currentTimeMillis()
-                _state.update { it.copy(notice = "Server unstable — looking for a better one…") }
-                startSelection()
+                _state.update { it.copy(notice = app.getString(R.string.healthy_guard_no_backup)) }
             }
         } finally {
             switching = false
         }
     }
 
-    /** The fastest Healthy server that is not the current one and not marked bad: (guid, remarks). */
-    private fun nextPoolServer(current: String?): Pair<String, String>? {
-        return MmkvManager.decodeServerList(HEALTHY_GROUP_ID).asSequence()
-            .filter { it != current && !isBad(it) }
+    /** Returns qualified Verified entries in exactly the ordering used by the server picker. */
+    private fun nextVerifiedServer(current: String?): HealthyGuardSelection? {
+        val candidates = MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
             .mapNotNull { guid ->
-                val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
-                if (delay <= 0L) return@mapNotNull null
                 val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
-                Triple(guid, profile.remarks, delay)
+                if (profile.configType == com.v2ray.ang.enums.EConfigType.CUSTOM ||
+                    profile.configType.isComplexType() ||
+                    profile.description?.startsWith(VERIFIED_PENDING_PREFIX) == true
+                ) return@mapNotNull null
+
+                val info = MmkvManager.decodeServerAffiliationInfo(guid)
+                    ?: return@mapNotNull null
+                if (info.testDelayMillis <= 0L || info.downloadTestedAt <= 0L ||
+                    !VerifiedDownloadQualification.isQualified(
+                        info.downloadSpeedMbps,
+                        info.downloadStability,
+                    )
+                ) return@mapNotNull null
+
+                Triple(
+                    HealthyGuardCandidate(guid, profile.remarks),
+                    profile.duplicateIdentity(),
+                    info,
+                )
             }
-            .minByOrNull { it.third }
-            ?.let { it.first to it.second }
+            .sortedWith(
+                compareByDescending<Triple<HealthyGuardCandidate, ProfileItem, com.v2ray.ang.dto.entities.ServerAffiliationInfo>> {
+                    it.third.downloadSpeedMbps
+                }.thenByDescending { it.third.downloadStability }
+                    .thenBy { it.third.testDelayMillis }
+                    .thenBy { it.first.guid }
+            )
+            .distinctBy { it.second }
+            .map { it.first }
+
+        val unavailable = candidates.asSequence()
+            .filter { isBad(it.guid) }
+            .mapTo(HashSet()) { it.guid }
+        return HealthyGuardPolicy.selectNext(current, candidates, unavailable)
     }
 
     // ---------- maintenance (update, test, fill) ----------
