@@ -91,13 +91,17 @@ internal class VerifiedDownloadWorker(context: Context) {
                     cleanupFailure,
                 )
                 val operationFailure = primaryFailure
-                if (operationFailure != null) {
+                if (operationFailure is CancellationException || operationFailure is Error) {
                     operationFailure.addSuppressed(cleanupFailure)
                 } else {
-                    throw IllegalStateException(
+                    val failure = IllegalStateException(
                         "Failed to stop temporary core for $guid",
-                        cleanupFailure,
+                        operationFailure ?: cleanupFailure,
                     )
+                    if (operationFailure != null && operationFailure !== cleanupFailure) {
+                        failure.addSuppressed(cleanupFailure)
+                    }
+                    throw failure
                 }
             }
         }

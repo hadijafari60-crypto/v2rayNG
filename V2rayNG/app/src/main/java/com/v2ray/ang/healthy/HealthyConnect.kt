@@ -362,15 +362,14 @@ object HealthyConnect {
                     if (VerifiedDownloadRunPolicy.shouldStopManual(qualified.size, index + 1)) break
                 }
 
-                if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
-                        withContext(Dispatchers.IO) { hasUnderlyingInternet() },
-                    )
-                ) {
-                    throw IllegalStateException(
-                        "Underlying internet was lost before manual Verified results could be published",
-                    )
+                withContext(Dispatchers.IO) {
+                    if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(hasUnderlyingInternet())) {
+                        throw IllegalStateException(
+                            "Underlying internet was lost before manual Verified results could be published",
+                        )
+                    }
+                    publishManualVerifiedPool(qualified)
                 }
-                withContext(Dispatchers.IO) { publishManualVerifiedPool(qualified) }
                 refillNeeded = qualified.size < VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET
                 _verifiedDownloadState.update {
                     it.copy(
@@ -1008,6 +1007,10 @@ object HealthyConnect {
                     delay(RefreshPolicy.nextCheckDelay(_state.value.lastRefreshAt, System.currentTimeMillis()))
                     if (maintenanceActive.value) continue
                     if (!RefreshPolicy.isStale(_state.value.lastRefreshAt, System.currentTimeMillis())) continue
+                    if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
+                            withContext(Dispatchers.IO) { hasUnderlyingInternet() },
+                        )
+                    ) continue
                     val healthy = withContext(Dispatchers.IO) {
                         MmkvManager.decodeServerList(HEALTHY_GROUP_ID).toList()
                     }
@@ -1388,9 +1391,15 @@ object HealthyConnect {
         if (candidates.isEmpty()) {
             val desired = retained.mapTo(HashSet()) { it.guid }
             if (currentGuids.toSet() != desired || currentGuids.size != desired.size) {
-                withContext(Dispatchers.IO) {
-                    publishVerifiedPool(retained, emptyList())
+                val published = withContext(Dispatchers.IO) {
+                    if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(hasUnderlyingInternet())) {
+                        false
+                    } else {
+                        publishVerifiedPool(retained, emptyList())
+                        true
+                    }
                 }
+                if (!published) return false
             }
             return true
         }
@@ -1436,26 +1445,33 @@ object HealthyConnect {
             if (qualified.size >= remainingSlots) break
         }
 
-        if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
-                withContext(Dispatchers.IO) { hasUnderlyingInternet() },
-            )
-        ) {
-            throw IllegalStateException(
-                "Underlying internet was lost before automatic Verified results could be published",
-            )
-        }
-
         if (qualified.isEmpty()) {
             val desired = retained.mapTo(HashSet()) { it.guid }
             if (currentGuids.toSet() != desired || currentGuids.size != desired.size) {
-                withContext(Dispatchers.IO) {
-                    publishVerifiedPool(retained, emptyList())
+                val published = withContext(Dispatchers.IO) {
+                    if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(hasUnderlyingInternet())) {
+                        false
+                    } else {
+                        publishVerifiedPool(retained, emptyList())
+                        true
+                    }
                 }
+                if (!published) return false
             }
             return true
         }
-        withContext(Dispatchers.IO) {
-            publishVerifiedPool(retained, qualified)
+        val published = withContext(Dispatchers.IO) {
+            if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(hasUnderlyingInternet())) {
+                false
+            } else {
+                publishVerifiedPool(retained, qualified)
+                true
+            }
+        }
+        if (!published) {
+            throw IllegalStateException(
+                "Underlying internet was lost before automatic Verified results could be published",
+            )
         }
         return true
     }
