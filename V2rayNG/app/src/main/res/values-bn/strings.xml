@@ -593,4 +593,7 @@
     <string name="action_more">আরও</string>
     <string name="action_clear">সাফ করুন</string>
     <string name="connection_connected_tv">সংযুক্ত</string>
+    <string name="healthy_verified_manual_test_button">ম্যানুয়াল গভীর গতি পরীক্ষা (সর্বোচ্চ ১০ MiB)</string>
+    <string name="healthy_verified_manual_test_details">বিলম্বের ক্রম অনুযায়ী সর্বোচ্চ ১০টি Verified সার্ভার পরীক্ষা করা হবে এবং ৫টি সফল হলেই পরীক্ষা থামবে। প্রতিটি সার্ভারে সর্বোচ্চ ৫১২ KiB করে দুটি ডাউনলোড হবে (মোট payload প্রায় ১০ MiB পর্যন্ত)। ৫টির কম সফল হলে আলাদা ব্যাকগ্রাউন্ড রিফিল সর্বোচ্চ ২০টি Healthy প্রার্থী পরীক্ষা করতে পারে (অতিরিক্ত payload প্রায় ২০ MiB পর্যন্ত); নেটওয়ার্কের অতিরিক্ত খরচ এতে অন্তর্ভুক্ত নয়।</string>
+    <string name="healthy_verified_empty_picker">এখনও গভীর পরীক্ষায় উত্তীর্ণ কোনো Verified সার্ভার নেই। Healthy পুল তৈরি ও প্রার্থীদের যাচাই করতে সংযোগ করুন।</string>
 </resources>
