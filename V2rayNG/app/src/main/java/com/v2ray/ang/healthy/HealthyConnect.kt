@@ -363,6 +363,7 @@ object HealthyConnect {
             )
         } else if (selectedStale) {
             // Keep the selected profile payload while removing it from the eligible Verified list.
+            MmkvManager.removeServers(current.filterNot { it == selected }, VERIFIED_GROUP_ID)
             MmkvManager.encodeServerList(mutableListOf(), VERIFIED_GROUP_ID)
         } else {
             MmkvManager.removeServers(current, VERIFIED_GROUP_ID)
@@ -1270,6 +1271,7 @@ object HealthyConnect {
             if (profiles.isEmpty()) {
                 if (selected != null && selected in current) {
                     // Keep the selected profile payload while removing it from the eligible pool.
+                    MmkvManager.removeServers(current.filterNot { it == selected }, VERIFIED_GROUP_ID)
                     MmkvManager.encodeServerList(mutableListOf(), VERIFIED_GROUP_ID)
                 } else {
                     MmkvManager.removeServers(current, VERIFIED_GROUP_ID)
