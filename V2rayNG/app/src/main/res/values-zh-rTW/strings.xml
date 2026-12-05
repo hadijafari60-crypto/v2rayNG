@@ -591,4 +591,7 @@
     <string name="action_more">更多</string>
     <string name="action_clear">清除</string>
     <string name="connection_connected_tv">已連線</string>
+    <string name="healthy_verified_manual_test_button">手動深度測速（最多約 10 MiB）</string>
+    <string name="healthy_verified_manual_test_details">依延遲由低至高依序測試最多 10 台 Verified 伺服器，達到 5 台通過後立即停止。每台伺服器下載兩次，每次最多 512 KiB（總 payload 最多約 10 MiB）。若通過數量少於 5 台，應用程式可能另外在背景測試最多 20 台 Healthy 候選伺服器（額外 payload 最多約 20 MiB），網路協定額外流量另計。</string>
+    <string name="healthy_verified_empty_picker">目前沒有通過深度測試的 Verified 伺服器。請先連線以建立 Healthy 池並完成候選伺服器資格測試。</string>
 </resources>
