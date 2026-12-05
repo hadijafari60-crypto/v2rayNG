@@ -75,7 +75,7 @@ Use `V2rayNG/HEALTHY_MANAGER.md` as the detailed current-vs-target specification
 - Verified pool maximum is 10. Remove duplicate connection identities and consider Healthy candidates in ascending latency order.
 - Both bounded download samples must succeed. Average throughput must be at least 5 Mbps and stability `min(sample1, sample2) / max(sample1, sample2)` must be at least 0.70.
 - Store average TTFB and test timestamp. There is no approved TTFB pass/fail threshold.
-- Each automatic build/refill run may attempt at most 20 candidates and stops when the pool reaches 10 qualified entries or candidates/attempts are exhausted.
+- Each automatic build/refill run may attempt at most 20 candidates. If it starts below 10 qualified entries, stop when the pool reaches 10 or candidates/attempts are exhausted. If it starts full, scan the bounded candidate set for strictly better replacements while keeping the pool capped at 10.
 - Initial build and maintenance/refill use the same deep qualification; latency-only admission is insufficient.
 - Stage results before publication. A failed or interrupted operation must preserve the previous usable Verified pool and the active selected profile. Do not publish partial stale results.
 - Replace a weaker non-selected Verified entry only when a newly qualified candidate strictly outranks it under the approved order: throughput descending, stability descending, TTFB ascending, latency ascending, then GUID ascending. Never replace the active selected entry solely because of ranking.
