@@ -604,4 +604,12 @@
     <string name="healthy_verified_manual_test_button">اختبار سرعة عميق يدوي (حتى 10 MiB)</string>
     <string name="healthy_verified_manual_test_details">يختبر ما يصل إلى 10 خوادم Verified حسب زمن الاستجابة، ويتوقف فور نجاح 5 خوادم. يُجرى تنزيلان لكل خادم، بحد أقصى 512 KiB لكل تنزيل (حتى نحو 10 MiB من البيانات). إذا نجح أقل من 5 خوادم، فقد تختبر عملية تعبئة منفصلة في الخلفية ما يصل إلى 20 مرشحًا من Healthy (حتى نحو 20 MiB إضافية)، دون احتساب حمل الشبكة الإضافي.</string>
     <string name="healthy_verified_empty_picker">لا تتوفر بعد خوادم Verified اجتازت الاختبار العميق. اتصل لإنشاء مجموعة Healthy وتأهيل الخوادم المرشحة.</string>
+    <string name="healthy_verified_wait_for_idle">يرجى الانتظار حتى ينتهي اختيار الاتصال أو إجراء الصيانة.</string>
+    <string name="healthy_verified_manual_finished_refill">اجتاز الاختبار اليدوي %1$d من الخوادم؛ سيبدأ الإكمال في الخلفية.</string>
+    <string name="healthy_verified_manual_finished">اجتاز الاختبار اليدوي %1$d من الخوادم.</string>
+    <string name="healthy_verified_manual_cancelled">أُلغي الاختبار العميق اليدوي؛ تم الاحتفاظ بمجموعة Verified السابقة.</string>
+    <string name="healthy_verified_manual_failed">فشل الاختبار العميق اليدوي؛ تم الاحتفاظ بمجموعة Verified السابقة.</string>
+    <string name="healthy_verified_refill_finished">اكتمل إكمال Verified في الخلفية.</string>
+    <string name="healthy_verified_refill_cancelled">أُلغي إكمال Verified في الخلفية؛ تم الاحتفاظ بالمجموعة الحالية.</string>
+    <string name="healthy_verified_refill_failed">فشل إكمال Verified في الخلفية؛ تم الاحتفاظ بالمجموعة الحالية.</string>
 </resources>
