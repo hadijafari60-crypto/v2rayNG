@@ -84,8 +84,17 @@ internal object HealthyGuardPolicy {
     fun shouldApplyProbeResult(probedServerGuid: String?, selectedServerGuid: String?): Boolean =
         !probedServerGuid.isNullOrBlank() && probedServerGuid == selectedServerGuid
 
-    fun shouldSwitch(hasValidatedUnderlyingInternet: Boolean?): Boolean =
-        hasValidatedUnderlyingInternet == true
+    fun shouldSwitch(
+        hasValidatedUnderlyingInternet: Boolean?,
+        confirmedFailures: Int,
+        requiredFailures: Int,
+    ): Boolean =
+        hasValidatedUnderlyingInternet == true &&
+            requiredFailures > 0 &&
+            confirmedFailures >= requiredFailures
+
+    fun shouldNotifyNoBackup(previousEventKey: String?, currentEventKey: String): Boolean =
+        currentEventKey.isNotBlank() && previousEventKey != currentEventKey
 
     fun selectNext(
         currentGuid: String?,
@@ -194,7 +203,6 @@ object HealthyConnect {
     private const val PROBE_TIMEOUT_MS = 15_000L
     private const val MAX_OK_DELAY_MS = 4_000L
     private const val CONFIRM_FAILURES = 2
-    private const val MIN_SWITCH_GAP_MS = 60_000L
     private const val BAD_SERVER_MS = 10 * 60_000L
 
     private enum class BatchOutcome { FINISHED, CANCELLED, STALLED }
@@ -245,8 +253,8 @@ object HealthyConnect {
     @Volatile
     private var switching = false
 
-    @Volatile
-    private var lastSwitchAt = 0L
+    /** Last exhausted-pool event already surfaced; cleared when the active server recovers. */
+    private var lastNoBackupEventKey: String? = null
     private val poolSyncPending = AtomicBoolean(false)
 
     private val profileCache = ConcurrentHashMap<String, ProfileItem>()
@@ -763,6 +771,7 @@ object HealthyConnect {
             _state.update { it.copy(liveDelayMillis = if (rtt > 0L) rtt else 0L) }
             if (rtt in 1..MAX_OK_DELAY_MS) {
                 failures = 0
+                lastNoBackupEventKey = null
                 delay(GUARD_INTERVAL_MS)
                 continue
             }
@@ -772,14 +781,17 @@ object HealthyConnect {
                 delay(GUARD_RETRY_MS)
                 continue
             }
+            val confirmedFailures = failures
             failures = 0
 
-            // No real internet is not a server fault: never switch because of it.
-            if (!HealthyGuardPolicy.shouldSwitch(hasUnderlyingInternet())) {
-                delay(GUARD_INTERVAL_MS)
-                continue
-            }
-            if (System.currentTimeMillis() - lastSwitchAt < MIN_SWITCH_GAP_MS) {
+            // A confirmed server failure plus validated underlying internet permits immediate failover.
+            // A minimum switch gap must never postpone recovery from a confirmed outage.
+            if (!HealthyGuardPolicy.shouldSwitch(
+                    hasUnderlyingInternet(),
+                    confirmedFailures,
+                    CONFIRM_FAILURES,
+                )
+            ) {
                 delay(GUARD_INTERVAL_MS)
                 continue
             }
@@ -852,7 +864,6 @@ object HealthyConnect {
                 }
                 if (!selected) return
 
-                lastSwitchAt = System.currentTimeMillis()
                 _selectionTick.update { it + 1 }
                 val notice = if (next.isBackup) {
                     app.getString(
@@ -865,13 +876,29 @@ object HealthyConnect {
                 _state.update { it.copy(notice = notice) }
                 LauncherManager.restartService(app)
             } else {
-                _state.update { it.copy(notice = app.getString(R.string.healthy_guard_no_backup)) }
+                val eventKey = withContext(Dispatchers.IO) {
+                    noBackupEventKey(expectedCurrentGuid)
+                }
+                if (HealthyGuardPolicy.shouldNotifyNoBackup(lastNoBackupEventKey, eventKey)) {
+                    lastNoBackupEventKey = eventKey
+                    _state.update { it.copy(notice = app.getString(R.string.healthy_guard_no_backup)) }
+                }
             }
         } finally {
             synchronized(lock) {
                 switching = false
             }
         }
+    }
+
+    /**
+     * Identifies one exhausted-pool episode by selected server, ordered pool membership, and
+     * currently unavailable entries. The key changes when the pool or its recovery state changes.
+     */
+    private fun noBackupEventKey(currentGuid: String): String {
+        val pool = MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
+        val unavailable = pool.filter(::isBad).sorted()
+        return currentGuid + "|" + pool.joinToString(",") + "|" + unavailable.joinToString(",")
     }
 
     /** Returns qualified Verified entries in exactly the ordering used by the server picker. */
