@@ -50,6 +50,9 @@ internal object VerifiedDownloadRunPolicy {
     const val MANUAL_MAX_ATTEMPTS = 10
     const val MANUAL_SUCCESS_TARGET = 5
 
+    fun shouldAttemptCandidate(isCustom: Boolean, isComplex: Boolean): Boolean =
+        !isCustom && !isComplex
+
     fun shouldStopManual(acceptedCount: Int, attemptedCount: Int): Boolean =
         acceptedCount >= MANUAL_SUCCESS_TARGET || attemptedCount >= MANUAL_MAX_ATTEMPTS
 }
