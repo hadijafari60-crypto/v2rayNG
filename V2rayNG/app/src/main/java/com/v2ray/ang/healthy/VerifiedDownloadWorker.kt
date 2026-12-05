@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import libv2ray.CoreCallbackHandler
 import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
 
 internal data class VerifiedDownloadResult(
     val speedMbps: Double,
@@ -25,6 +27,24 @@ internal data class VerifiedDownloadResult(
     val averageTtfbMillis: Long,
     val testedAt: Long,
 )
+
+/**
+ * A fallback is safe only when the first request failed before receiving payload bytes.
+ * This keeps both samples on one endpoint and preserves the per-candidate 1 MiB payload bound.
+ */
+internal object VerifiedDownloadEndpointPolicy {
+    fun shouldUseAlternateEndpoint(
+        sampleIndex: Int,
+        failure: BoundedDownloadException,
+    ): Boolean {
+        if (sampleIndex != 1 || failure.bytesReceived != 0) return false
+        return failure.phase == "connection" ||
+            (failure.phase == "http" && failure.httpStatus != null)
+    }
+
+    fun isConnectionFailure(failure: IOException): Boolean =
+        failure is UnknownHostException || failure is ConnectException
+}
 
 internal class VerifiedDownloadWorker(context: Context) {
     private val appContext = context.applicationContext
@@ -35,9 +55,12 @@ internal class VerifiedDownloadWorker(context: Context) {
         }
 
     private suspend fun testOnIo(guid: String): VerifiedDownloadResult? {
+        var phase = "profile"
+        var endpoint = "cloudflare"
         val profile = MmkvManager.decodeServerConfig(guid) ?: return null
         if (profile.configType == EConfigType.CUSTOM || profile.configType.isComplexType()) return null
 
+        phase = "config"
         val configResult = CoreConfigManager.getV2rayConfig4Speedtest(appContext, guid)
         if (!configResult.status) {
             throw IOException(configResult.errorMessage.ifBlank { "Unable to build candidate config" })
@@ -55,15 +78,41 @@ internal class VerifiedDownloadWorker(context: Context) {
         val controller = CoreNativeManager.newCoreController(DownloadTestCoreCallback())
         var primaryFailure: Throwable? = null
         try {
+            phase = "core_start"
             controller.startLoop(configJson.toString(), 0)
             if (!controller.isRunning) throw IOException("Temporary core failed to start")
 
-            val first = HttpUtil.downloadThroughSocks(
-                DOWNLOAD_URL, socksPort, MAX_BYTES_PER_SAMPLE, SAMPLE_TIMEOUT_MS
-            )
+            phase = "sample1_cloudflare"
+            val first = try {
+                HttpUtil.downloadThroughSocks(
+                    DOWNLOAD_URL, socksPort, MAX_BYTES_PER_SAMPLE, SAMPLE_TIMEOUT_MS
+                )
+            } catch (failure: BoundedDownloadException) {
+                if (!VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(1, failure)) {
+                    throw failure
+                }
+                endpoint = "hetzner_fsn1"
+                LogUtil.w(
+                    AppConfig.TAG,
+                    "VerifiedDownloadWorker: candidate=\${guid} phase=sample1 endpoint=cloudflare " +
+                        "bytes=\${failure.bytesReceived} elapsedMs=\${failure.elapsedMillis} " +
+                        "http=\${failure.httpStatus ?: "none"} error=\${failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName}; " +
+                        "retrying on alternate endpoint",
+                )
+                phase = "sample1_hetzner_fsn1"
+                HttpUtil.downloadThroughSocks(
+                    FALLBACK_DOWNLOAD_URL, socksPort, MAX_BYTES_PER_SAMPLE, SAMPLE_TIMEOUT_MS
+                )
+            }
+
+            phase = "sample2_\${endpoint}"
             val second = HttpUtil.downloadThroughSocks(
-                DOWNLOAD_URL, socksPort, MAX_BYTES_PER_SAMPLE, SAMPLE_TIMEOUT_MS
+                if (endpoint == "cloudflare") DOWNLOAD_URL else FALLBACK_DOWNLOAD_URL,
+                socksPort,
+                MAX_BYTES_PER_SAMPLE,
+                SAMPLE_TIMEOUT_MS,
             )
+            phase = "qualification"
             val firstMbps = toMbps(first.bytesReceived, first.durationMillis)
             val secondMbps = toMbps(second.bytesReceived, second.durationMillis)
             if (firstMbps <= 0.0 || secondMbps <= 0.0) {
@@ -80,7 +129,17 @@ internal class VerifiedDownloadWorker(context: Context) {
             )
         } catch (e: Throwable) {
             primaryFailure = e
-            throw e
+            if (e is CancellationException || e is Error) throw e
+            val downloadFailure = e as? BoundedDownloadException
+            LogUtil.w(
+                AppConfig.TAG,
+                "VerifiedDownloadWorker: candidate=\${guid} phase=\${phase} endpoint=\${endpoint} " +
+                    "bytes=\${downloadFailure?.bytesReceived ?: "unknown"} " +
+                    "elapsedMs=\${downloadFailure?.elapsedMillis ?: "unknown"} " +
+                    "http=\${downloadFailure?.httpStatus ?: "unknown"} " +
+                    "error=\${e.javaClass.simpleName}: \${e.message}",
+            )
+            throw IOException("Candidate $guid failed during $phase", e)
         } finally {
             try {
                 controller.stopLoop()
@@ -158,5 +217,6 @@ internal class VerifiedDownloadWorker(context: Context) {
         const val MAX_BYTES_PER_SAMPLE = 512 * 1024
         const val SAMPLE_TIMEOUT_MS = 20_000
         const val DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=524288"
+        const val FALLBACK_DOWNLOAD_URL = "https://fsn1-speed.hetzner.com/100MB.bin"
     }
 }
