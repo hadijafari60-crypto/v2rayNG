@@ -66,6 +66,11 @@ enum class HealthyStage {
     STOPPED,
 }
 
+/** Pure idempotency rule used when bootstrapping the Verified group. */
+internal object VerifiedGroupBootstrapPolicy {
+    fun shouldCreateGroup(groupAlreadyExists: Boolean): Boolean = !groupAlreadyExists
+}
+
 /** Candidate order is the same order exposed by the five-entry Verified picker. */
 internal data class HealthyGuardCandidate(
     val guid: String,
@@ -1070,8 +1075,14 @@ object HealthyConnect {
     }
 
     private suspend fun runMaintenance(healthy: List<String>, full: Boolean) {
-        // The Healthy group exists from the very first run, even while it is still empty.
-        if (withContext(Dispatchers.IO) { ensureHealthyGroup() }) {
+        // Bootstrap both pool groups before any network work. Verified must exist even when
+        // there is no underlying internet or every candidate fails its deep qualification.
+        val groupsCreated = withContext(Dispatchers.IO) {
+            val healthyCreated = ensureHealthyGroup()
+            val verifiedCreated = ensureVerifiedGroup()
+            healthyCreated || verifiedCreated
+        }
+        if (groupsCreated) {
             _refreshTick.update { it + 1 }
         }
 
@@ -1615,14 +1626,18 @@ object HealthyConnect {
         _refreshTick.update { it + 1 }
     }
 
-    private fun ensureVerifiedGroup() {
-        if (MmkvManager.decodeSubscription(VERIFIED_GROUP_ID) == null) {
-            MmkvManager.encodeSubscription(
-                VERIFIED_GROUP_ID,
-                SubscriptionItem(remarks = VERIFIED_GROUP_NAME, enabled = true),
+    /** Creates the empty Verified group before qualification starts; safe to call repeatedly. */
+    private fun ensureVerifiedGroup(): Boolean {
+        if (!VerifiedGroupBootstrapPolicy.shouldCreateGroup(
+                MmkvManager.decodeSubscription(VERIFIED_GROUP_ID) != null,
             )
-            SettingsChangeManager.makeSetupGroupTab()
-        }
+        ) return false
+        MmkvManager.encodeSubscription(
+            VERIFIED_GROUP_ID,
+            SubscriptionItem(remarks = VERIFIED_GROUP_NAME, enabled = true),
+        )
+        SettingsChangeManager.makeSetupGroupTab()
+        return true
     }
 
     // ---------- the Healthy group ----------
