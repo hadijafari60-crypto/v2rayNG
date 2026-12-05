@@ -66,6 +66,15 @@ enum class HealthyStage {
     STOPPED,
 }
 
+/** Pure guard decisions that prevent stale probes and unverified failover. */
+internal object HealthyGuardPolicy {
+    fun shouldApplyProbeResult(probedServerGuid: String?, selectedServerGuid: String?): Boolean =
+        !probedServerGuid.isNullOrBlank() && probedServerGuid == selectedServerGuid
+
+    fun shouldSwitch(hasValidatedUnderlyingInternet: Boolean?): Boolean =
+        hasValidatedUnderlyingInternet == true
+}
+
 /**
  * [selecting] is true from the Connect press until the VPN is up (or the attempt is cancelled).
  * [stage] describes the background pool maintenance, which is independent of [selecting].
@@ -694,7 +703,21 @@ object HealthyConnect {
                 delay(GUARD_INTERVAL_MS)
                 continue
             }
+            val probedServerGuid = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
+            if (probedServerGuid.isNullOrBlank()) {
+                failures = 0
+                delay(GUARD_INTERVAL_MS)
+                continue
+            }
             val rtt = probeCurrent()
+            val selectedServerGuid = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
+            if (!HealthyGuardPolicy.shouldApplyProbeResult(probedServerGuid, selectedServerGuid) ||
+                _state.value.selecting || switching || maintenanceActive.value || verifiedDownloadActive.get()
+            ) {
+                failures = 0
+                delay(GUARD_INTERVAL_MS)
+                continue
+            }
             _state.update { it.copy(liveDelayMillis = if (rtt > 0L) rtt else 0L) }
             if (rtt in 1..MAX_OK_DELAY_MS) {
                 failures = 0
@@ -710,7 +733,7 @@ object HealthyConnect {
             failures = 0
 
             // No real internet is not a server fault: never switch because of it.
-            if (!hasUnderlyingInternet()) {
+            if (!HealthyGuardPolicy.shouldSwitch(hasUnderlyingInternet())) {
                 delay(GUARD_INTERVAL_MS)
                 continue
             }
@@ -741,7 +764,7 @@ object HealthyConnect {
 
     /** True when a non-VPN network with validated internet exists (the VPN itself does not count). */
     @Suppress("DEPRECATION")
-    private fun hasUnderlyingInternet(): Boolean {
+    private fun hasUnderlyingInternet(): Boolean? {
         return try {
             val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             cm.allNetworks.any { network ->
@@ -752,7 +775,7 @@ object HealthyConnect {
             }
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "HealthyConnect: internet check failed", e)
-            true
+            null
         }
     }
 
