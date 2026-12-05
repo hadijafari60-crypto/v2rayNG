@@ -604,4 +604,6 @@
     <string name="healthy_verified_refill_finished">تکمیل پس‌زمینهٔ Verified پایان یافت.</string>
     <string name="healthy_verified_refill_cancelled">تکمیل پس‌زمینهٔ Verified لغو شد؛ مخزن فعلی Verified حفظ شد.</string>
     <string name="healthy_verified_refill_failed">تکمیل پس‌زمینهٔ Verified ناموفق بود؛ مخزن فعلی Verified حفظ شد.</string>
+    <string name="healthy_guard_using_backup">هر پنج سرور اصلی Verified از دسترس خارج شدند. به سرور پشتیبان منتقل شد: %1$s.</string>
+    <string name="healthy_guard_no_backup">هر پنج سرور اصلی Verified از دسترس خارج شدند و هیچ سرور پشتیبان سالمی در Verified موجود نیست.</string>
 </resources>
