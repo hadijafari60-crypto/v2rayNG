@@ -594,4 +594,12 @@
     <string name="healthy_verified_manual_test_button">手动深度测速（最多约 10 MiB）</string>
     <string name="healthy_verified_manual_test_details">按延迟从低到高依次测试最多 10 台 Verified 服务器，达到 5 台通过后立即停止。每台服务器下载两次，每次最多 512 KiB（总 payload 最多约 10 MiB）。如果通过数量不足 5 台，应用可能另行在后台测试最多 20 台 Healthy 候选服务器（额外 payload 最多约 20 MiB），网络协议开销另计。</string>
     <string name="healthy_verified_empty_picker">目前没有通过深度测试的 Verified 服务器。请先连接以构建 Healthy 池并完成候选服务器资格测试。</string>
+    <string name="healthy_verified_wait_for_idle">请等待连接选择或维护操作完成。</string>
+    <string name="healthy_verified_manual_finished_refill">手动测试通过了 %1$d 台服务器；即将启动后台补充。</string>
+    <string name="healthy_verified_manual_finished">手动测试通过了 %1$d 台服务器。</string>
+    <string name="healthy_verified_manual_cancelled">手动深度测试已取消；已保留之前的 Verified 池。</string>
+    <string name="healthy_verified_manual_failed">手动深度测试失败；已保留之前的 Verified 池。</string>
+    <string name="healthy_verified_refill_finished">后台 Verified 补充已完成。</string>
+    <string name="healthy_verified_refill_cancelled">后台 Verified 补充已取消；已保留当前 Verified 池。</string>
+    <string name="healthy_verified_refill_failed">后台 Verified 补充失败；已保留当前 Verified 池。</string>
 </resources>
