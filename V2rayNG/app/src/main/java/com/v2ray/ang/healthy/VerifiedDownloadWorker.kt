@@ -18,8 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import libv2ray.CoreCallbackHandler
 import java.io.IOException
-import java.net.ConnectException
-import java.net.UnknownHostException
 
 internal data class VerifiedDownloadResult(
     val speedMbps: Double,
@@ -41,9 +39,6 @@ internal object VerifiedDownloadEndpointPolicy {
         return failure.phase == "connection" ||
             (failure.phase == "http" && failure.httpStatus != null)
     }
-
-    fun isConnectionFailure(failure: IOException): Boolean =
-        failure is UnknownHostException || failure is ConnectException
 }
 
 internal class VerifiedDownloadWorker(context: Context) {
