@@ -39,6 +39,6 @@ internal object VerifiedDownloadQualification {
     fun isQualified(averageSpeedMbps: Double, stability: Double): Boolean =
         averageSpeedMbps.isFinite() &&
             stability.isFinite() &&
-            averageSpeedMbps >= MIN_AVERAGE_SPEED_MBPS &&
-            stability >= MIN_STABILITY
+            stability in MIN_STABILITY..1.0 &&
+            averageSpeedMbps >= MIN_AVERAGE_SPEED_MBPS
 }
