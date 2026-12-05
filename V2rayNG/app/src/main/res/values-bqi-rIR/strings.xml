@@ -604,4 +604,6 @@
     <string name="healthy_verified_refill_finished">پُر کردن پس‌زمینهٔ Verified تموم بَو.</string>
     <string name="healthy_verified_refill_cancelled">پُر کردن پس‌زمینهٔ Verified لغو بَو؛ مخزن فعلی نگه داشته بَو.</string>
     <string name="healthy_verified_refill_failed">پُر کردن پس‌زمینهٔ Verified ناموفق بَو؛ مخزن فعلی نگه داشته بَو.</string>
+    <string name="healthy_guard_using_backup">هر پنج سرور اصلی Verified ناموفق بَو. به سرور پشتیبان وصل بَو: %1$s.</string>
+    <string name="healthy_guard_no_backup">هر پنج سرور اصلی Verified ناموفق بَو و هیچ سرور پشتیبان سالمی موجود نیه.</string>
 </resources>
