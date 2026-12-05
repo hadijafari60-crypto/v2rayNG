@@ -201,49 +201,83 @@ class VerifiedGroupBootstrapPolicyTest {
 class VerifiedDownloadEndpointPolicyTest {
 
     @Test
-    fun fallsBackOnlyForFirstSampleFailuresBeforeAnyPayload() {
-        val connectionFailure = BoundedDownloadException(
-            bytesReceived = 0,
-            elapsedMillis = 120,
-            phase = "connection",
-            cause = java.io.IOException("Connection reset"),
+    fun fallsBackToFullBudgetWhenFirstSampleFailsBeforeReceivingPayload() {
+        val failures = listOf(
+            BoundedDownloadException(0, 120, "connection"),
+            BoundedDownloadException(0, 250, "headers", httpStatus = 200),
+            BoundedDownloadException(0, 250, "http", httpStatus = 503),
+            BoundedDownloadException(0, 400, "body", httpStatus = 200),
         )
-        assertTrue(VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(1, connectionFailure))
-        assertFalse(VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(2, connectionFailure))
-
-        val partialBodyFailure = BoundedDownloadException(
-            bytesReceived = 128,
-            elapsedMillis = 500,
-            phase = "body",
-            httpStatus = 200,
-        )
-        assertFalse(VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(1, partialBodyFailure))
+        failures.forEach { failure ->
+            assertEquals(
+                512 * 1024,
+                VerifiedDownloadEndpointPolicy.alternateEndpointByteBudget(
+                    1, failure, 512 * 1024, 256 * 1024,
+                ),
+            )
+        }
     }
 
     @Test
-    fun fallsBackOnHttpErrorOnlyWhenNoPayloadWasReceived() {
-        val unavailable = BoundedDownloadException(
-            bytesReceived = 0,
-            elapsedMillis = 250,
-            phase = "http",
-            httpStatus = 503,
+    fun partialBodyFailureUsesOnlyRemainingPayloadBudget() {
+        val receivedFromPrimary = 100 * 1024
+        val failure = BoundedDownloadException(receivedFromPrimary, 20_000, "body", httpStatus = 200)
+        val fallbackBudget = VerifiedDownloadEndpointPolicy.alternateEndpointByteBudget(
+            1, failure, 512 * 1024, 256 * 1024,
         )
-        assertTrue(VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(1, unavailable))
+        assertEquals(412 * 1024, fallbackBudget)
+        assertTrue(receivedFromPrimary + requireNotNull(fallbackBudget) <= 512 * 1024)
+    }
 
-        val missingBody = BoundedDownloadException(
-            bytesReceived = 0,
-            elapsedMillis = 250,
-            phase = "headers",
-            httpStatus = 200,
+    @Test
+    fun acceptsFallbackWhenRemainingPayloadEqualsMinimumSampleSize() {
+        val failure = BoundedDownloadException(256 * 1024, 20_000, "body", httpStatus = 200)
+        assertEquals(
+            256 * 1024,
+            VerifiedDownloadEndpointPolicy.alternateEndpointByteBudget(
+                1, failure, 512 * 1024, 256 * 1024,
+            ),
         )
-        assertTrue(VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(1, missingBody))
+    }
 
-        val bodyAlreadyStarted = BoundedDownloadException(
-            bytesReceived = 1,
-            elapsedMillis = 300,
-            phase = "http",
-            httpStatus = 503,
+    @Test
+    fun rejectsFallbackWhenRemainingPayloadCannotFormMinimumSample() {
+        val failure = BoundedDownloadException(300 * 1024, 20_000, "body", httpStatus = 200)
+        assertNull(
+            VerifiedDownloadEndpointPolicy.alternateEndpointByteBudget(
+                1, failure, 512 * 1024, 256 * 1024,
+            ),
         )
-        assertFalse(VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(1, bodyAlreadyStarted))
+    }
+
+    @Test
+    fun fallbackIsNeverAllowedForSecondSampleOrUnknownFailurePhase() {
+        val bodyFailure = BoundedDownloadException(128 * 1024, 500, "body", httpStatus = 200)
+        assertNull(
+            VerifiedDownloadEndpointPolicy.alternateEndpointByteBudget(
+                2, bodyFailure, 512 * 1024, 256 * 1024,
+            ),
+        )
+        val unknownFailure = BoundedDownloadException(0, 100, "qualification")
+        assertNull(
+            VerifiedDownloadEndpointPolicy.alternateEndpointByteBudget(
+                1, unknownFailure, 512 * 1024, 256 * 1024,
+            ),
+        )
+    }
+
+    @Test
+    fun rejectsInvalidPayloadBudgets() {
+        val failure = BoundedDownloadException(0, 100, "connection")
+        assertNull(
+            VerifiedDownloadEndpointPolicy.alternateEndpointByteBudget(
+                1, failure, 512 * 1024, 0,
+            ),
+        )
+        assertNull(
+            VerifiedDownloadEndpointPolicy.alternateEndpointByteBudget(
+                1, failure, 128 * 1024, 256 * 1024,
+            ),
+        )
     }
 }

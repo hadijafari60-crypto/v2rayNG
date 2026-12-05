@@ -28,18 +28,32 @@ internal data class VerifiedDownloadResult(
 )
 
 /**
- * A fallback is safe only when the first request failed before receiving payload bytes.
- * This keeps both samples on one endpoint and preserves the per-candidate 1 MiB payload bound.
+ * Allows one alternate-endpoint attempt for the first sample only. Bytes already received from
+ * the primary endpoint consume the same 512 KiB payload budget; the alternate sample must still
+ * receive at least [minimumAlternateBytes] so its throughput measurement remains meaningful.
  */
 internal object VerifiedDownloadEndpointPolicy {
-    fun shouldUseAlternateEndpoint(
+    fun alternateEndpointByteBudget(
         sampleIndex: Int,
         failure: BoundedDownloadException,
-    ): Boolean {
-        if (sampleIndex != 1 || failure.bytesReceived != 0) return false
-        return failure.phase == "connection" ||
-            failure.phase == "headers" ||
-            (failure.phase == "http" && failure.httpStatus != null)
+        maximumSampleBytes: Int,
+        minimumAlternateBytes: Int,
+    ): Int? {
+        if (sampleIndex != 1 || maximumSampleBytes <= 0 ||
+            minimumAlternateBytes <= 0 || minimumAlternateBytes > maximumSampleBytes
+        ) return null
+        if (failure.bytesReceived < 0 || failure.bytesReceived >= maximumSampleBytes) return null
+
+        val fallbackAllowed = when (failure.phase) {
+            "connection", "headers" -> failure.bytesReceived == 0
+            "http" -> failure.bytesReceived == 0 && failure.httpStatus != null
+            "body" -> true
+            else -> false
+        }
+        if (!fallbackAllowed) return null
+
+        val remainingBytes = maximumSampleBytes - failure.bytesReceived
+        return remainingBytes.takeIf { it >= minimumAlternateBytes }
     }
 }
 
@@ -89,20 +103,24 @@ internal class VerifiedDownloadWorker(context: Context) {
                     DOWNLOAD_URL, socksPort, MAX_BYTES_PER_SAMPLE, SAMPLE_TIMEOUT_MS
                 )
             } catch (failure: BoundedDownloadException) {
-                if (!VerifiedDownloadEndpointPolicy.shouldUseAlternateEndpoint(1, failure)) {
-                    throw failure
-                }
+                val fallbackBudget = VerifiedDownloadEndpointPolicy.alternateEndpointByteBudget(
+                    sampleIndex = 1,
+                    failure = failure,
+                    maximumSampleBytes = MAX_BYTES_PER_SAMPLE,
+                    minimumAlternateBytes = MIN_FALLBACK_SAMPLE_BYTES,
+                ) ?: throw failure
                 endpoint = "hetzner_fsn1"
                 LogUtil.w(
                     AppConfig.TAG,
                     "VerifiedDownloadWorker: candidate=${guid} phase=sample1 endpoint=cloudflare " +
-                        "bytes=${failure.bytesReceived} elapsedMs=${failure.elapsedMillis} " +
-                        "http=${failure.httpStatus ?: "none"} error=${failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName}; " +
-                        "retrying on alternate endpoint",
+                        "bytes=${failure.bytesReceived} fallbackBudget=$fallbackBudget " +
+                        "elapsedMs=${failure.elapsedMillis} http=${failure.httpStatus ?: "none"} " +
+                        "error=${failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName}; " +
+                        "retrying on alternate endpoint within remaining payload budget",
                 )
                 phase = "sample1_hetzner_fsn1"
                 HttpUtil.downloadThroughSocks(
-                    FALLBACK_DOWNLOAD_URL, socksPort, MAX_BYTES_PER_SAMPLE, SAMPLE_TIMEOUT_MS
+                    FALLBACK_DOWNLOAD_URL, socksPort, fallbackBudget, SAMPLE_TIMEOUT_MS
                 )
             }
 
@@ -216,6 +234,7 @@ internal class VerifiedDownloadWorker(context: Context) {
     private companion object {
         const val SOCKS_INBOUND_TAG = "verified-download-socks"
         const val MAX_BYTES_PER_SAMPLE = 512 * 1024
+        const val MIN_FALLBACK_SAMPLE_BYTES = 256 * 1024
         const val SAMPLE_TIMEOUT_MS = 20_000
         const val DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=524288"
         const val FALLBACK_DOWNLOAD_URL = "https://fsn1-speed.hetzner.com/100MB.bin"
