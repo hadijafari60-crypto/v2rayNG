@@ -1165,6 +1165,11 @@ object HealthyConnect {
         } else {
             emptyList()
         }
+        if (verifiedDownloadActive.get()) {
+            _verifiedDownloadState.update {
+                it.copy(totalCount = candidates.size, testedCount = 0, currentServer = "")
+            }
+        }
         if (candidates.isEmpty()) {
             val desired = retained.mapTo(HashSet()) { it.guid }
             if (currentGuids.toSet() != desired || currentGuids.size != desired.size) {
@@ -1180,6 +1185,9 @@ object HealthyConnect {
         val qualified = ArrayList<QualifiedVerifiedCandidate>(remainingSlots)
         for (candidate in candidates) {
             if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
+            if (verifiedDownloadActive.get()) {
+                _verifiedDownloadState.update { it.copy(currentServer = candidate.profile.remarks) }
+            }
             try {
                 val result = worker.test(candidate.guid)
                 if (result != null) {
@@ -1195,6 +1203,11 @@ object HealthyConnect {
             }
             _state.update {
                 it.copy(testedCount = (it.testedCount + 1).coerceAtMost(it.totalCount.coerceAtLeast(1)))
+            }
+            if (verifiedDownloadActive.get()) {
+                _verifiedDownloadState.update {
+                    it.copy(testedCount = it.testedCount + 1, currentServer = "")
+                }
             }
             if (qualified.size >= remainingSlots) break
         }
