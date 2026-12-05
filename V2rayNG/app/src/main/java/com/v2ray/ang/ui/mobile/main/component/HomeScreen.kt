@@ -84,7 +84,7 @@ data class HomeServerInfo(
     val delayMillis: Long,
 )
 
-/** A Healthy server offered by the "change server" dialog. */
+/** A server offered by the "change server" dialog. */
 data class HomePickItem(
     val guid: String,
     val remarks: String,
