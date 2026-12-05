@@ -28,4 +28,14 @@ class RefreshPolicyTest {
         assertEquals(RefreshPolicy.MIN_WAIT_MS, RefreshPolicy.nextCheckDelay(last, now = last + hour * 2))
         assertEquals(RefreshPolicy.MIN_WAIT_MS, RefreshPolicy.nextCheckDelay(0L, now = 1L))
     }
+
+    @Test
+    fun completedRefreshStartsTheHourlyWindowEvenWhenNoServerQualifies() {
+        val completedAt = 20_000_000L
+        assertFalse(RefreshPolicy.isStale(completedAt, now = completedAt + RefreshPolicy.MIN_WAIT_MS))
+        assertEquals(
+            hour - RefreshPolicy.MIN_WAIT_MS,
+            RefreshPolicy.nextCheckDelay(completedAt, now = completedAt + RefreshPolicy.MIN_WAIT_MS),
+        )
+    }
 }

@@ -84,6 +84,9 @@ internal object HealthyGuardPolicy {
     fun shouldApplyProbeResult(probedServerGuid: String?, selectedServerGuid: String?): Boolean =
         !probedServerGuid.isNullOrBlank() && probedServerGuid == selectedServerGuid
 
+    fun shouldResetFailureSequence(previousServerGuid: String?, currentServerGuid: String?): Boolean =
+        previousServerGuid != currentServerGuid
+
     fun shouldSwitch(
         hasValidatedUnderlyingInternet: Boolean?,
         confirmedFailures: Int,
@@ -756,6 +759,7 @@ object HealthyConnect {
 
     private suspend fun runGuard() {
         var failures = 0
+        var failureServerGuid: String? = null
         delay(GUARD_FIRST_DELAY_MS)
         while (_running.value) {
             if (_state.value.selecting || switching || maintenanceActive.value || verifiedDownloadActive.get()) {
@@ -765,8 +769,13 @@ object HealthyConnect {
             val probedServerGuid = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
             if (probedServerGuid.isNullOrBlank()) {
                 failures = 0
+                failureServerGuid = null
                 delay(GUARD_INTERVAL_MS)
                 continue
+            }
+            if (HealthyGuardPolicy.shouldResetFailureSequence(failureServerGuid, probedServerGuid)) {
+                failures = 0
+                failureServerGuid = probedServerGuid
             }
             val rtt = probeCurrent()
             val selectedServerGuid = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
@@ -774,12 +783,14 @@ object HealthyConnect {
                 _state.value.selecting || switching || maintenanceActive.value || verifiedDownloadActive.get()
             ) {
                 failures = 0
+                failureServerGuid = null
                 delay(GUARD_INTERVAL_MS)
                 continue
             }
             _state.update { it.copy(liveDelayMillis = if (rtt > 0L) rtt else 0L) }
             if (rtt in 1..MAX_OK_DELAY_MS) {
                 failures = 0
+                failureServerGuid = null
                 lastNoBackupEventKey = null
                 delay(GUARD_INTERVAL_MS)
                 continue
@@ -1075,8 +1086,10 @@ object HealthyConnect {
 
         val count = syncPool()
         refreshVerifiedPool()
+        // A completed pass is still a refresh when no candidate qualifies. Without advancing
+        // the timestamp, the auto-refresh loop retries every MIN_WAIT_MS instead of hourly.
+        markRefreshed()
         if (count > 0 && results.value.any { it.value > 0L }) {
-            markRefreshed()
             _state.update { it.copy(stage = HealthyStage.DONE, poolCount = count, error = null) }
         } else {
             _state.update { it.copy(stage = HealthyStage.FAILED, error = ERROR_NO_HEALTHY) }

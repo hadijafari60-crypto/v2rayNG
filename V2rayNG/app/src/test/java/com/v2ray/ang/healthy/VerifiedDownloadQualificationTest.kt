@@ -100,6 +100,14 @@ class HealthyGuardPolicyTest {
     }
 
     @Test
+    fun changingSelectedServerResetsFailureConfirmationSequence() {
+        assertTrue(HealthyGuardPolicy.shouldResetFailureSequence("server-a", "server-b"))
+        assertTrue(HealthyGuardPolicy.shouldResetFailureSequence(null, "server-a"))
+        assertFalse(HealthyGuardPolicy.shouldResetFailureSequence("server-a", "server-a"))
+        assertFalse(HealthyGuardPolicy.shouldResetFailureSequence(null, null))
+    }
+
+    @Test
     fun failoverRequiresConfirmedValidatedUnderlyingInternet() {
         assertTrue(HealthyGuardPolicy.shouldSwitch(true, confirmedFailures = 2, requiredFailures = 2))
         assertFalse(HealthyGuardPolicy.shouldSwitch(true, confirmedFailures = 1, requiredFailures = 2))
