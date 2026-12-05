@@ -602,4 +602,6 @@
     <string name="healthy_verified_refill_finished">后台 Verified 补充已完成。</string>
     <string name="healthy_verified_refill_cancelled">后台 Verified 补充已取消；已保留当前 Verified 池。</string>
     <string name="healthy_verified_refill_failed">后台 Verified 补充失败；已保留当前 Verified 池。</string>
+    <string name="healthy_guard_using_backup">五台主要 Verified 服务器均不可用。已切换到备用服务器：%1$s。</string>
+    <string name="healthy_guard_no_backup">五台主要 Verified 服务器均不可用，且没有可用的 Verified 备用服务器。</string>
 </resources>
