@@ -89,9 +89,9 @@ internal class VerifiedDownloadWorker(context: Context) {
                 endpoint = "hetzner_fsn1"
                 LogUtil.w(
                     AppConfig.TAG,
-                    "VerifiedDownloadWorker: candidate=\${guid} phase=sample1 endpoint=cloudflare " +
-                        "bytes=\${failure.bytesReceived} elapsedMs=\${failure.elapsedMillis} " +
-                        "http=\${failure.httpStatus ?: "none"} error=\${failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName}; " +
+                    "VerifiedDownloadWorker: candidate=${guid} phase=sample1 endpoint=cloudflare " +
+                        "bytes=${failure.bytesReceived} elapsedMs=${failure.elapsedMillis} " +
+                        "http=${failure.httpStatus ?: "none"} error=${failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName}; " +
                         "retrying on alternate endpoint",
                 )
                 phase = "sample1_hetzner_fsn1"
@@ -100,7 +100,7 @@ internal class VerifiedDownloadWorker(context: Context) {
                 )
             }
 
-            phase = "sample2_\${endpoint}"
+            phase = "sample2_${endpoint}"
             val second = HttpUtil.downloadThroughSocks(
                 if (endpoint == "cloudflare") DOWNLOAD_URL else FALLBACK_DOWNLOAD_URL,
                 socksPort,
@@ -128,11 +128,11 @@ internal class VerifiedDownloadWorker(context: Context) {
             val downloadFailure = e as? BoundedDownloadException
             LogUtil.w(
                 AppConfig.TAG,
-                "VerifiedDownloadWorker: candidate=\${guid} phase=\${phase} endpoint=\${endpoint} " +
-                    "bytes=\${downloadFailure?.bytesReceived ?: "unknown"} " +
-                    "elapsedMs=\${downloadFailure?.elapsedMillis ?: "unknown"} " +
-                    "http=\${downloadFailure?.httpStatus ?: "unknown"} " +
-                    "error=\${e.javaClass.simpleName}: \${e.message}",
+                "VerifiedDownloadWorker: candidate=${guid} phase=${phase} endpoint=${endpoint} " +
+                    "bytes=${downloadFailure?.bytesReceived ?: "unknown"} " +
+                    "elapsedMs=${downloadFailure?.elapsedMillis ?: "unknown"} " +
+                    "http=${downloadFailure?.httpStatus ?: "unknown"} " +
+                    "error=${e.javaClass.simpleName}: ${e.message}",
             )
             throw IOException("Candidate $guid failed during $phase", e)
         } finally {
