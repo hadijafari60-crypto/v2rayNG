@@ -3,6 +3,7 @@ package com.v2ray.ang.healthy
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class VerifiedDownloadQualificationTest {
@@ -48,5 +49,28 @@ class VerifiedDownloadQualificationTest {
         assertFalse(VerifiedDownloadQualification.isQualified(Double.POSITIVE_INFINITY, 1.0))
         assertFalse(VerifiedDownloadQualification.isQualified(5.0, Double.NaN))
         assertFalse(VerifiedDownloadQualification.isQualified(5.0, 1.01))
+    }
+}
+
+class VerifiedDownloadRunPolicyTest {
+
+    @Test
+    fun manualRunStopsImmediatelyAfterFifthAcceptance() {
+        assertFalse(VerifiedDownloadRunPolicy.shouldStopManual(4, 5))
+        assertTrue(VerifiedDownloadRunPolicy.shouldStopManual(5, 5))
+    }
+
+    @Test
+    fun manualRunStopsAfterTenAttemptsEvenWhenFewerThanFivePass() {
+        assertFalse(VerifiedDownloadRunPolicy.shouldStopManual(2, 9))
+        assertTrue(VerifiedDownloadRunPolicy.shouldStopManual(2, 10))
+    }
+
+    @Test
+    fun automaticRunAndPoolLimitsMatchProductBounds() {
+        assertEquals(20, VerifiedDownloadRunPolicy.AUTOMATIC_MAX_ATTEMPTS)
+        assertEquals(10, VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE)
+        assertEquals(10, VerifiedDownloadRunPolicy.MANUAL_MAX_ATTEMPTS)
+        assertEquals(5, VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET)
     }
 }
