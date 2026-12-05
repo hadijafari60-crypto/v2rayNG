@@ -362,6 +362,14 @@ object HealthyConnect {
                     if (VerifiedDownloadRunPolicy.shouldStopManual(qualified.size, index + 1)) break
                 }
 
+                if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
+                        withContext(Dispatchers.IO) { hasUnderlyingInternet() },
+                    )
+                ) {
+                    throw IllegalStateException(
+                        "Underlying internet was lost before manual Verified results could be published",
+                    )
+                }
                 withContext(Dispatchers.IO) { publishManualVerifiedPool(qualified) }
                 refillNeeded = qualified.size < VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET
                 _verifiedDownloadState.update {
@@ -1107,10 +1115,10 @@ object HealthyConnect {
         }
 
         val count = syncPool()
-        refreshVerifiedPool()
-        // A completed pass is still a refresh when no candidate qualifies. Without advancing
-        // the timestamp, the auto-refresh loop retries every MIN_WAIT_MS instead of hourly.
-        markRefreshed()
+        val verifiedRefreshCompleted = refreshVerifiedPool()
+        // Do not defer the next maintenance pass for an hour when network loss prevented
+        // the network-dependent Verified stage from completing.
+        if (verifiedRefreshCompleted) markRefreshed()
         if (count > 0 && results.value.any { it.value > 0L }) {
             _state.update { it.copy(stage = HealthyStage.DONE, poolCount = count, error = null) }
         } else {
@@ -1403,6 +1411,15 @@ object HealthyConnect {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: java.io.IOException) {
+                if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
+                        withContext(Dispatchers.IO) { hasUnderlyingInternet() },
+                    )
+                ) {
+                    throw IllegalStateException(
+                        "Underlying internet was lost during automatic Verified refill",
+                        e,
+                    )
+                }
                 LogUtil.w(
                     AppConfig.TAG,
                     "HealthyConnect: automatic Verified candidate failed for ${candidate.guid}: ${e.message}",
@@ -1417,6 +1434,15 @@ object HealthyConnect {
                 }
             }
             if (qualified.size >= remainingSlots) break
+        }
+
+        if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
+                withContext(Dispatchers.IO) { hasUnderlyingInternet() },
+            )
+        ) {
+            throw IllegalStateException(
+                "Underlying internet was lost before automatic Verified results could be published",
+            )
         }
 
         if (qualified.isEmpty()) {

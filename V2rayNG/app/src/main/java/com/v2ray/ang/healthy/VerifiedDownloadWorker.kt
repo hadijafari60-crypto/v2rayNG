@@ -53,6 +53,7 @@ internal class VerifiedDownloadWorker(context: Context) {
 
         CoreNativeManager.initCoreEnv(appContext)
         val controller = CoreNativeManager.newCoreController(DownloadTestCoreCallback())
+        var primaryFailure: Throwable? = null
         try {
             controller.startLoop(configJson.toString(), 0)
             if (!controller.isRunning) throw IOException("Temporary core failed to start")
@@ -77,18 +78,27 @@ internal class VerifiedDownloadWorker(context: Context) {
                 averageTtfbMillis = (first.ttfbMillis + second.ttfbMillis) / 2L,
                 testedAt = System.currentTimeMillis(),
             )
-        } catch (e: CancellationException) {
+        } catch (e: Throwable) {
+            primaryFailure = e
             throw e
         } finally {
             try {
                 controller.stopLoop()
-            } catch (e: Exception) {
+            } catch (cleanupFailure: Exception) {
                 LogUtil.e(
                     AppConfig.TAG,
                     "VerifiedDownloadWorker: failed to stop temporary core for $guid",
-                    e,
+                    cleanupFailure,
                 )
-                throw IllegalStateException("Failed to stop temporary core for $guid", e)
+                val operationFailure = primaryFailure
+                if (operationFailure != null) {
+                    operationFailure.addSuppressed(cleanupFailure)
+                } else {
+                    throw IllegalStateException(
+                        "Failed to stop temporary core for $guid",
+                        cleanupFailure,
+                    )
+                }
             }
         }
     }
