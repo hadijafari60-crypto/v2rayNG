@@ -77,6 +77,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.healthy.HealthyConnect
 import com.v2ray.ang.healthy.HealthyStage
 import com.v2ray.ang.healthy.HealthyState
+import com.v2ray.ang.healthy.VerifiedDownloadQualification
 
 /** What the home screen shows about the selected server. */
 data class HomeServerInfo(
@@ -131,7 +132,12 @@ fun loadVerifiedTop(limit: Int): List<HomePickItem> =
         .mapNotNull { guid ->
             val info = MmkvManager.decodeServerAffiliationInfo(guid) ?: return@mapNotNull null
             val delay = info.testDelayMillis
-            if (delay <= 0L) return@mapNotNull null
+            if (delay <= 0L || info.downloadTestedAt <= 0L ||
+                !VerifiedDownloadQualification.isQualified(
+                    info.downloadSpeedMbps,
+                    info.downloadStability,
+                )
+            ) return@mapNotNull null
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
             if (profile.description?.startsWith(HealthyConnect.VERIFIED_PENDING_PREFIX) == true) {
                 return@mapNotNull null
@@ -153,8 +159,8 @@ fun loadVerifiedTop(limit: Int): List<HomePickItem> =
         )
         .take(limit)
 
-fun loadServerPickerTop(limit: Int): List<HomePickItem> =
-    loadVerifiedTop(limit).ifEmpty { loadHealthyTop(limit) }
+/** The picker must never offer a Healthy server that has not passed deep qualification. */
+fun loadServerPickerTop(limit: Int): List<HomePickItem> = loadVerifiedTop(limit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
