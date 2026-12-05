@@ -596,4 +596,12 @@
     <string name="healthy_verified_manual_test_button">آزمایش ژرف دستی سرعت (تا ۱۰ MiB)</string>
     <string name="healthy_verified_manual_test_details">تا ۱۰ سرور Verified به ترتیب کمترین تأخیر آزمایش و با قبولی ۵ سرور، آزمایش فوراً بند می‌آید. از هر سرور دو بار و هر بار تا ۵۱۲ KiB دانلود می‌شود (در کل تا حدود ۱۰ MiB داده). اگر کمتر از ۵ سرور قبول شوند، یک کار جداگانه در پس‌زمینه ممکن است تا ۲۰ کاندیدای Healthy را آزمایش کند (تا حدود ۲۰ MiB دادهٔ اضافی)، جدا از سربار شبکه.</string>
     <string name="healthy_verified_empty_picker">هنوز سرور Verified که آزمایش ژرف را بگذراند نیه. برای ساخت مخزن Healthy و آزمایش کاندیداها وصل بَو.</string>
+    <string name="healthy_verified_wait_for_idle">لطفاً صبر کِن تا انتخاب اتصال یا کار نگهداری تموم بَو.</string>
+    <string name="healthy_verified_manual_finished_refill">آزمایش دستی %1$d سرور ره قبول کِرد؛ پُر کردن پس‌زمینه شروع بَو.</string>
+    <string name="healthy_verified_manual_finished">آزمایش دستی %1$d سرور ره قبول کِرد.</string>
+    <string name="healthy_verified_manual_cancelled">آزمایش ژرف دستی لغو بَو؛ مخزن قبلی Verified نگه داشته بَو.</string>
+    <string name="healthy_verified_manual_failed">آزمایش ژرف دستی ناموفق بَو؛ مخزن قبلی Verified نگه داشته بَو.</string>
+    <string name="healthy_verified_refill_finished">پُر کردن پس‌زمینهٔ Verified تموم بَو.</string>
+    <string name="healthy_verified_refill_cancelled">پُر کردن پس‌زمینهٔ Verified لغو بَو؛ مخزن فعلی نگه داشته بَو.</string>
+    <string name="healthy_verified_refill_failed">پُر کردن پس‌زمینهٔ Verified ناموفق بَو؛ مخزن فعلی نگه داشته بَو.</string>
 </resources>
