@@ -153,7 +153,7 @@ object HealthyConnect {
     // Connection guard.
     private const val GUARD_FIRST_DELAY_MS = 15_000L
     private const val GUARD_INTERVAL_MS = 20_000L
-    private const val GUARD_RETRY_MS = 4_000L
+    private const val GUARD_RETRY_MS = 20_000L
     private const val GUARD_AFTER_SWITCH_MS = 30_000L
     private const val PROBE_TIMEOUT_MS = 15_000L
     private const val MAX_OK_DELAY_MS = 4_000L
