@@ -1,0 +1,44 @@
+package com.v2ray.ang.healthy
+
+import kotlin.math.min
+
+/**
+ * The shared admission rule for a pair of bounded download samples.
+ *
+ * TTFB is deliberately not part of qualification: it is recorded for diagnostics and ranking
+ * decisions, but the product criteria define no TTFB pass/fail threshold.
+ */
+internal data class VerifiedDownloadQualificationResult(
+    val averageSpeedMbps: Double,
+    val stability: Double,
+)
+
+internal object VerifiedDownloadQualification {
+    const val MIN_AVERAGE_SPEED_MBPS = 5.0
+    const val MIN_STABILITY = 0.70
+
+    fun evaluate(
+        firstSampleMbps: Double,
+        secondSampleMbps: Double,
+    ): VerifiedDownloadQualificationResult? {
+        if (!firstSampleMbps.isFinite() || !secondSampleMbps.isFinite()) return null
+        if (firstSampleMbps <= 0.0 || secondSampleMbps <= 0.0) return null
+
+        val average = (firstSampleMbps + secondSampleMbps) / 2.0
+        val stability = min(firstSampleMbps, secondSampleMbps) /
+            maxOf(firstSampleMbps, secondSampleMbps)
+
+        if (!isQualified(average, stability)) return null
+
+        return VerifiedDownloadQualificationResult(
+            averageSpeedMbps = average,
+            stability = stability,
+        )
+    }
+
+    fun isQualified(averageSpeedMbps: Double, stability: Double): Boolean =
+        averageSpeedMbps.isFinite() &&
+            stability.isFinite() &&
+            averageSpeedMbps >= MIN_AVERAGE_SPEED_MBPS &&
+            stability >= MIN_STABILITY
+}
