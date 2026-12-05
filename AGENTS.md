@@ -68,6 +68,39 @@ incompatible actions; every other root rule remains active.
   After synchronization, every displayed difference must be inside a local-only block. If a branch
   predates the files, keep copied versions untracked or unstaged; acquire tracked copies only by
   merging or rebasing their upstream commit.
+
+- GitHub API fallback when local Git is unavailable:
+  - Use the normal Git procedure above whenever a working checkout and network access are available.
+    The API fallback is permitted only when a concrete environment limitation prevents the required
+    Git operation (for example, DNS/network failure or no local checkout), and GitHub API access is
+    available. Record the exact limitation; do not describe API work as a local fetch or Git diff.
+  - Resolve and record the exact `2dust/v2rayNG` `master` commit SHA through the GitHub API. Fetch
+    the target branch's commit SHA and every applicable upstream and target-branch
+    `AGENTS.md`/routing-shim file through the API. Compare the actual file contents and blob SHAs;
+    also use the compare-commits API for the relevant base/head refs. Do not rely on a previously
+    remembered SHA, summary, or branch name as proof of current state.
+  - For repository-wide code work, inspect all affected files, callers, tests, resources, and scoped
+    guides through the API before editing. If the API cannot provide enough source or history to
+    establish the required context, stop rather than infer it.
+  - Make changes only on a task-specific branch. For an agent-instruction task, use a dedicated
+    agent-instruction branch and keep its diff limited to `AGENTS.md` and necessary routing shims.
+    Use the GitHub API to create commits only after re-fetching the branch head and target file,
+    confirming the expected blob SHA, and reviewing the complete proposed content/diff. Never
+    update `master` directly.
+  - Before a commit or PR update, use the API to compare the proposed branch against its intended
+    base and verify the changed-path list is within task scope. Re-fetch the branch head after each
+    write to confirm the resulting commit and file contents. If the head or blob changed
+    unexpectedly, stop; do not overwrite concurrent work.
+  - The API fallback cannot establish local working-tree cleanliness, staged state, or the result of
+    `git diff --check`. Do not claim those checks ran. For instruction/documentation-only API
+    changes, inspect the full patch for whitespace errors and report that this was an API/content
+    review, not `git diff --check`. For code changes, run the required CI/tests through an
+    authorized environment when available; otherwise report each unavailable check as `Not run`
+    with the exact blocker. A successful API write or green CI does not prove local Git state or
+    real-device behavior.
+  - If any required comparison, source inspection, scope check, or validation cannot be completed
+    through the API, stop before writing and request a suitable environment or a documented
+    resolution.
 - User-, machine-, worktree-, and temporary text is local-only. Put it in `AGENTS.md` between
   visible lines `LOCAL INSTRUCTIONS - START` and `LOCAL INSTRUCTIONS - END`.
   Unless the task targets agent instructions, treat every pre-existing instruction-file difference
