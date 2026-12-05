@@ -602,4 +602,6 @@
     <string name="healthy_verified_refill_finished">Đã hoàn tất bổ sung Verified trong nền.</string>
     <string name="healthy_verified_refill_cancelled">Đã hủy bổ sung Verified trong nền; nhóm Verified hiện tại được giữ nguyên.</string>
     <string name="healthy_verified_refill_failed">Bổ sung Verified trong nền thất bại; nhóm Verified hiện tại được giữ nguyên.</string>
+    <string name="healthy_guard_using_backup">Cả năm máy chủ Verified chính đều gặp lỗi. Đã chuyển sang máy chủ dự phòng: %1$s.</string>
+    <string name="healthy_guard_no_backup">Cả năm máy chủ Verified chính đều gặp lỗi và không có máy chủ Verified dự phòng khả dụng.</string>
 </resources>
