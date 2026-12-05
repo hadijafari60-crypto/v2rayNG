@@ -32,6 +32,28 @@ data class BoundedDownloadResult(
     val ttfbMillis: Long,
 )
 
+/** Failure details for bounded proxy downloads, without logging response bodies or credentials. */
+internal class BoundedDownloadException(
+    val bytesReceived: Int,
+    val elapsedMillis: Long,
+    val phase: String,
+    val httpStatus: Int? = null,
+    val ttfbMillis: Long? = null,
+    cause: Throwable? = null,
+) : IOException(
+    buildString {
+        append("Bounded download failed during ")
+        append(phase)
+        append("; bytes=")
+        append(bytesReceived)
+        httpStatus?.let {
+            append("; httpStatus=")
+            append(it)
+        }
+    },
+    cause,
+)
+
 object HttpUtil {
 
     /**
@@ -334,6 +356,9 @@ object HttpUtil {
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
 
+            fun elapsedMillis(): Long =
+                (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+
             fun complete(result: Result<BoundedDownloadResult>) {
                 client.connectionPool.evictAll()
                 client.dispatcher.executorService.shutdown()
@@ -342,20 +367,44 @@ object HttpUtil {
 
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    complete(Result.failure(e))
+                    complete(
+                        Result.failure(
+                            BoundedDownloadException(
+                                bytesReceived = 0,
+                                elapsedMillis = elapsedMillis(),
+                                phase = "connection",
+                                cause = e,
+                            ),
+                        ),
+                    )
                 }
 
                 override fun onResponse(call: Call, response: Response) {
+                    var received = 0
+                    var responseStatus: Int? = null
+                    var ttfbMillis: Long? = null
                     val result = try {
                         Result.success(response.use {
-                            val ttfbMillis =
+                            ttfbMillis =
                                 (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                            responseStatus = it.code
                             if (it.code != 200) {
-                                throw IOException("Download endpoint returned HTTP ${it.code}")
+                                throw BoundedDownloadException(
+                                    bytesReceived = 0,
+                                    elapsedMillis = elapsedMillis(),
+                                    phase = "http",
+                                    httpStatus = it.code,
+                                    ttfbMillis = ttfbMillis,
+                                )
                             }
-                            val body = it.body ?: throw IOException("Download response has no body")
+                            val body = it.body ?: throw BoundedDownloadException(
+                                bytesReceived = 0,
+                                elapsedMillis = elapsedMillis(),
+                                phase = "headers",
+                                httpStatus = it.code,
+                                ttfbMillis = ttfbMillis,
+                            )
                             val bodyStartedAt = android.os.SystemClock.elapsedRealtime()
-                            var received = 0
                             body.byteStream().use { input ->
                                 val buffer = ByteArray(8 * 1024)
                                 while (received < maxBytes) {
@@ -368,12 +417,29 @@ object HttpUtil {
                             val durationMillis =
                                 (android.os.SystemClock.elapsedRealtime() - bodyStartedAt).coerceAtLeast(1L)
                             if (received < maxBytes) {
-                                throw IOException("Download response ended before the requested byte limit")
+                                throw BoundedDownloadException(
+                                    bytesReceived = received,
+                                    elapsedMillis = elapsedMillis(),
+                                    phase = "body",
+                                    httpStatus = it.code,
+                                    ttfbMillis = ttfbMillis,
+                                )
                             }
-                            BoundedDownloadResult(received, durationMillis, ttfbMillis)
+                            BoundedDownloadResult(received, durationMillis, ttfbMillis ?: 0L)
                         })
-                    } catch (e: Exception) {
+                    } catch (e: BoundedDownloadException) {
                         Result.failure(e)
+                    } catch (e: Exception) {
+                        Result.failure(
+                            BoundedDownloadException(
+                                bytesReceived = received,
+                                elapsedMillis = elapsedMillis(),
+                                phase = "body",
+                                httpStatus = responseStatus,
+                                ttfbMillis = ttfbMillis,
+                                cause = e,
+                            ),
+                        )
                     }
                     complete(result)
                 }
