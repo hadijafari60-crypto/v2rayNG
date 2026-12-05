@@ -17,7 +17,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import libv2ray.CoreCallbackHandler
 import java.io.IOException
-import kotlin.math.min
 
 internal data class VerifiedDownloadResult(
     val speedMbps: Double,
@@ -69,11 +68,11 @@ internal class VerifiedDownloadWorker(context: Context) {
                 throw IOException("Download throughput was not measurable")
             }
 
-            val average = (firstMbps + secondMbps) / 2.0
-            val stability = min(firstMbps, secondMbps) / maxOf(firstMbps, secondMbps)
+            val qualification = VerifiedDownloadQualification.evaluate(firstMbps, secondMbps)
+                ?: return null
             return VerifiedDownloadResult(
-                speedMbps = average,
-                stability = stability,
+                speedMbps = qualification.averageSpeedMbps,
+                stability = qualification.stability,
                 averageTtfbMillis = (first.ttfbMillis + second.ttfbMillis) / 2L,
                 testedAt = System.currentTimeMillis(),
             )
