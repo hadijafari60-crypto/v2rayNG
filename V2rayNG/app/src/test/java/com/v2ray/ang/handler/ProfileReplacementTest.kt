@@ -78,6 +78,21 @@ class ProfileReplacementTest {
     }
 
     @Test
+    fun `preserves the current selection when its profile is intentionally excluded`() {
+        val result = ProfileReplacement.findSelectedReplacement(
+            profiles = linkedMapOf(
+                "qualified-a" to profile(remarks = "a", server = "a.example"),
+                "qualified-b" to profile(remarks = "b", server = "b.example"),
+            ),
+            currentSelection = "selected-stale",
+            selectedProfile = profile(remarks = "old", server = "old.example"),
+            preserveCurrentSelection = true,
+        )
+
+        assertNull(result)
+    }
+
+    @Test
     fun `selects the first profile when there is no current selection`() {
         val result = ProfileReplacement.findSelectedReplacement(
             profiles = linkedMapOf(

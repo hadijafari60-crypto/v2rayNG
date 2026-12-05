@@ -406,6 +406,7 @@ object HealthyConnect {
                 rawConfigs = emptyMap(),
                 subscriptionId = VERIFIED_GROUP_ID,
                 append = false,
+                preserveCurrentSelection = selectedStale,
             )
         } else if (selectedStale) {
             // Keep the selected profile payload while removing it from the eligible Verified list.
@@ -1450,6 +1451,7 @@ object HealthyConnect {
                     rawConfigs = emptyMap(),
                     subscriptionId = VERIFIED_GROUP_ID,
                     append = false,
+                    preserveCurrentSelection = selected != null && selected in current && selected !in profiles.keys,
                 )
             }
         } catch (e: Exception) {

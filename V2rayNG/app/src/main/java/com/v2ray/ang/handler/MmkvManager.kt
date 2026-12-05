@@ -319,6 +319,7 @@ object MmkvManager {
         rawConfigs: Map<String, String>,
         subscriptionId: String,
         append: Boolean,
+        preserveCurrentSelection: Boolean = false,
     ) {
         if (profiles.isEmpty()) return
 
@@ -341,6 +342,7 @@ object MmkvManager {
                 profiles = profiles,
                 currentSelection = previousSelection,
                 selectedProfile = selectedProfile,
+                preserveCurrentSelection = preserveCurrentSelection,
             )
 
             profiles.forEach { (guid, profile) ->
@@ -382,7 +384,7 @@ object MmkvManager {
             }
             if (replacedServers.isEmpty()) return@withProfileIndexLock
 
-            val protectedServer = replacementSelection ?: previousSelection
+            val protectedServer = if (preserveCurrentSelection) previousSelection else replacementSelection ?: previousSelection
             val referencedByOtherGroups = decodeServersReferencedByOtherGroups(subscriptionId)
             val removablePayloads = ProfileReplacement.findRemovablePayloads(
                 replacedServers = replacedServers,
