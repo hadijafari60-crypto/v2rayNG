@@ -88,6 +88,13 @@ class VerifiedDownloadRunPolicyTest {
         assertEquals(0, VerifiedDownloadRunPolicy.remainingPoolSlots(10))
         assertEquals(0, VerifiedDownloadRunPolicy.remainingPoolSlots(11))
     }
+
+    @Test
+    fun abortsNetworkDependentRunWhenUnderlyingInternetIsNotValidated() {
+        assertFalse(VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(true))
+        assertTrue(VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(false))
+        assertTrue(VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(null))
+    }
 }
 
 class HealthyGuardPolicyTest {

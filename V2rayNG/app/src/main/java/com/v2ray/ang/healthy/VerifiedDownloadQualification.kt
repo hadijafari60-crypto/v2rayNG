@@ -57,6 +57,9 @@ internal object VerifiedDownloadRunPolicy {
     fun remainingPoolSlots(qualifiedCount: Int): Int =
         (VERIFIED_POOL_SIZE - qualifiedCount.coerceAtLeast(0)).coerceAtLeast(0)
 
+    fun shouldAbortNetworkDependentRun(hasValidatedUnderlyingInternet: Boolean?): Boolean =
+        hasValidatedUnderlyingInternet != true
+
     fun shouldStopManual(acceptedCount: Int, attemptedCount: Int): Boolean =
         acceptedCount >= MANUAL_SUCCESS_TARGET || attemptedCount >= MANUAL_MAX_ATTEMPTS
 }

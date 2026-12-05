@@ -292,6 +292,12 @@ object HealthyConnect {
         verifiedDownloadJob = scope.launch {
             var refillNeeded = false
             try {
+                if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
+                        withContext(Dispatchers.IO) { hasUnderlyingInternet() },
+                    )
+                ) {
+                    throw IllegalStateException("Underlying internet is not validated")
+                }
                 val candidates = withContext(Dispatchers.IO) {
                     MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
                         .mapNotNull { guid ->
@@ -336,6 +342,15 @@ object HealthyConnect {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: java.io.IOException) {
+                        if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
+                                withContext(Dispatchers.IO) { hasUnderlyingInternet() },
+                            )
+                        ) {
+                            throw IllegalStateException(
+                                "Underlying internet was lost during the manual Verified test",
+                                e,
+                            )
+                        }
                         LogUtil.w(
                             AppConfig.TAG,
                             "HealthyConnect: manual download candidate failed for ${candidate.guid}: ${e.message}",
@@ -442,9 +457,16 @@ object HealthyConnect {
                 running = true,
             )
             try {
-                refreshVerifiedPool()
+                val completed = refreshVerifiedPool()
                 _verifiedDownloadState.update {
-                    it.copy(running = false, currentServer = "", message = app.getString(R.string.healthy_verified_refill_finished))
+                    it.copy(
+                        running = false,
+                        currentServer = "",
+                        message = app.getString(
+                            if (completed) R.string.healthy_verified_refill_finished
+                            else R.string.healthy_verified_refill_failed,
+                        ),
+                    )
                 }
             } catch (e: CancellationException) {
                 _verifiedDownloadState.update {
@@ -1296,7 +1318,14 @@ object HealthyConnect {
      * Fills only vacant Verified slots. Existing qualified entries are retained until an approved
      * replacement-ranking policy exists; a latency-only candidate can never enter this pool.
      */
-    private suspend fun refreshVerifiedPool() {
+    private suspend fun refreshVerifiedPool(): Boolean {
+        if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
+                withContext(Dispatchers.IO) { hasUnderlyingInternet() },
+            )
+        ) {
+            LogUtil.w(AppConfig.TAG, "HealthyConnect: skipping Verified refill without validated underlying internet")
+            return false
+        }
         val currentGuids = withContext(Dispatchers.IO) {
             MmkvManager.decodeServerList(VERIFIED_GROUP_ID).toList()
         }
@@ -1355,7 +1384,7 @@ object HealthyConnect {
                     publishVerifiedPool(retained, emptyList())
                 }
             }
-            return
+            return true
         }
 
         _state.update { it.copy(totalCount = it.totalCount + candidates.size) }
@@ -1397,11 +1426,12 @@ object HealthyConnect {
                     publishVerifiedPool(retained, emptyList())
                 }
             }
-            return
+            return true
         }
         withContext(Dispatchers.IO) {
             publishVerifiedPool(retained, qualified)
         }
+        return true
     }
 
     /** Healthy candidates are distinct, latency-positive and always considered fastest first. */
