@@ -9,6 +9,7 @@ import com.v2ray.ang.core.CoreNativeManager
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.util.BoundedDownloadException
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
