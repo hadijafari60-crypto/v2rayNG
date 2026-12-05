@@ -606,4 +606,9 @@
     <string name="healthy_verified_refill_failed">پُر کردن پس‌زمینهٔ Verified ناموفق بَو؛ مخزن فعلی نگه داشته بَو.</string>
     <string name="healthy_guard_using_backup">هر پنج سرور اصلی Verified ناموفق بَو. به سرور پشتیبان وصل بَو: %1$s.</string>
     <string name="healthy_guard_no_backup">هر پنج سرور اصلی Verified ناموفق بَو و هیچ سرور پشتیبان سالمی موجود نیه.</string>
+    <string name="healthy_server_picker_title">یک سرور انتخاب کن</string>
+    <string name="healthy_verified_manual_progress">آزمایش در حال انجام %1$d/%2$d: %3$s</string>
+    <string name="healthy_verified_manual_confirm_title">آیا آزمایش ژرف دستی سرعت اجرا بَو؟</string>
+    <string name="healthy_verified_manual_start">آزمایش شروع کن</string>
+    <string name="healthy_verified_manual_not_now">الان نه</string>
 </resources>

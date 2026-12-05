@@ -606,4 +606,9 @@
     <string name="healthy_verified_refill_failed">تکمیل پس‌زمینهٔ Verified ناموفق بود؛ مخزن فعلی Verified حفظ شد.</string>
     <string name="healthy_guard_using_backup">هر پنج سرور اصلی Verified از دسترس خارج شدند. به سرور پشتیبان منتقل شد: %1$s.</string>
     <string name="healthy_guard_no_backup">هر پنج سرور اصلی Verified از دسترس خارج شدند و هیچ سرور پشتیبان سالمی در Verified موجود نیست.</string>
+    <string name="healthy_server_picker_title">انتخاب سرور</string>
+    <string name="healthy_verified_manual_progress">در حال آزمایش %1$d/%2$d: %3$s</string>
+    <string name="healthy_verified_manual_confirm_title">آزمایش عمیق دستی سرعت اجرا شود؟</string>
+    <string name="healthy_verified_manual_start">شروع آزمایش</string>
+    <string name="healthy_verified_manual_not_now">فعلاً نه</string>
 </resources>

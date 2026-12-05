@@ -606,4 +606,9 @@
     <string name="healthy_verified_refill_failed">ব্যাকগ্রাউন্ড Verified রিফিল ব্যর্থ হয়েছে; বর্তমান Verified পুল রাখা হয়েছে।</string>
     <string name="healthy_guard_using_backup">প্রাথমিক পাঁচটি Verified সার্ভারই ব্যর্থ হয়েছে। ব্যাকআপ সার্ভারে সংযোগ করা হয়েছে: %1$s।</string>
     <string name="healthy_guard_no_backup">প্রাথমিক পাঁচটি Verified সার্ভারই ব্যর্থ হয়েছে এবং কোনো কার্যকর Verified ব্যাকআপ নেই।</string>
+    <string name="healthy_server_picker_title">একটি সার্ভার নির্বাচন করুন</string>
+    <string name="healthy_verified_manual_progress">পরীক্ষা চলছে %1$d/%2$d: %3$s</string>
+    <string name="healthy_verified_manual_confirm_title">ম্যানুয়াল গভীর গতি পরীক্ষা চালাবেন?</string>
+    <string name="healthy_verified_manual_start">পরীক্ষা শুরু করুন</string>
+    <string name="healthy_verified_manual_not_now">এখন নয়</string>
 </resources>

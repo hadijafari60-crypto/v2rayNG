@@ -607,4 +607,9 @@
     <string name="healthy_verified_refill_failed">Background Verified refill failed; the current Verified pool was kept.</string>
     <string name="healthy_guard_using_backup">All five primary Verified servers failed. Switched to backup: %1$s.</string>
     <string name="healthy_guard_no_backup">All five primary Verified servers failed. No healthy Verified backup is available.</string>
+    <string name="healthy_server_picker_title">Choose a server</string>
+    <string name="healthy_verified_manual_progress">Testing %1$d/%2$d: %3$s</string>
+    <string name="healthy_verified_manual_confirm_title">Run manual deep speed test?</string>
+    <string name="healthy_verified_manual_start">Start test</string>
+    <string name="healthy_verified_manual_not_now">Not now</string>
 </resources>

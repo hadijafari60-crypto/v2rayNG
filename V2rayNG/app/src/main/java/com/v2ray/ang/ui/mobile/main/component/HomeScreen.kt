@@ -406,7 +406,7 @@ fun HomeScreen(
             onDismissRequest = { if (!downloadTestState.running) showServerPicker = false },
             title = {
                 Text(
-                    "Choose a server",
+                    stringResource(R.string.healthy_server_picker_title),
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleLarge
                 )
@@ -453,12 +453,17 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                "Testing ${downloadTestState.testedCount}/${downloadTestState.totalCount}: ${downloadTestState.currentServer}",
+                                stringResource(
+                                    R.string.healthy_verified_manual_progress,
+                                    downloadTestState.testedCount,
+                                    downloadTestState.totalCount,
+                                    downloadTestState.currentServer,
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             TextButton(onClick = { HealthyConnect.cancelVerifiedDownloadTest() }) {
-                                Text("Cancel test")
+                                Text(stringResource(R.string.action_cancel))
                             }
                         } else if (downloadTestState.message != null) {
                             Text(
@@ -475,7 +480,7 @@ fun HomeScreen(
                     enabled = !downloadTestState.running,
                     onClick = { showServerPicker = false }
                 ) {
-                    Text("Close", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.action_close), fontWeight = FontWeight.SemiBold)
                 }
             },
             shape = RoundedCornerShape(24.dp),
@@ -484,7 +489,7 @@ fun HomeScreen(
         if (showDownloadTestConfirm) {
             AlertDialog(
                 onDismissRequest = { showDownloadTestConfirm = false },
-                title = { Text("Run manual deep speed test?") },
+                title = { Text(stringResource(R.string.healthy_verified_manual_confirm_title)) },
                 text = {
                     Text(
                         stringResource(R.string.healthy_verified_manual_test_details)
@@ -494,10 +499,10 @@ fun HomeScreen(
                     TextButton(onClick = {
                         showDownloadTestConfirm = false
                         HealthyConnect.startVerifiedDownloadTest()
-                    }) { Text("Start test") }
+                    }) { Text(stringResource(R.string.healthy_verified_manual_start)) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showDownloadTestConfirm = false }) { Text("Not now") }
+                    TextButton(onClick = { showDownloadTestConfirm = false }) { Text(stringResource(R.string.healthy_verified_manual_not_now)) }
                 },
                 shape = RoundedCornerShape(24.dp),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh

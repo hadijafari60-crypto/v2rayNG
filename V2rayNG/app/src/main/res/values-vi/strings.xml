@@ -604,4 +604,9 @@
     <string name="healthy_verified_refill_failed">Bổ sung Verified trong nền thất bại; nhóm Verified hiện tại được giữ nguyên.</string>
     <string name="healthy_guard_using_backup">Cả năm máy chủ Verified chính đều gặp lỗi. Đã chuyển sang máy chủ dự phòng: %1$s.</string>
     <string name="healthy_guard_no_backup">Cả năm máy chủ Verified chính đều gặp lỗi và không có máy chủ Verified dự phòng khả dụng.</string>
+    <string name="healthy_server_picker_title">Chọn máy chủ</string>
+    <string name="healthy_verified_manual_progress">Đang kiểm tra %1$d/%2$d: %3$s</string>
+    <string name="healthy_verified_manual_confirm_title">Chạy kiểm tra tốc độ chuyên sâu thủ công?</string>
+    <string name="healthy_verified_manual_start">Bắt đầu kiểm tra</string>
+    <string name="healthy_verified_manual_not_now">Để sau</string>
 </resources>

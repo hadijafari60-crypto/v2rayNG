@@ -604,4 +604,9 @@
     <string name="healthy_verified_refill_failed">背景 Verified 補充失敗；已保留目前的 Verified 池。</string>
     <string name="healthy_guard_using_backup">五台主要 Verified 伺服器皆無法使用。已切換至備援伺服器：%1$s。</string>
     <string name="healthy_guard_no_backup">五台主要 Verified 伺服器皆無法使用，且沒有可用的 Verified 備援伺服器。</string>
+    <string name="healthy_server_picker_title">選擇伺服器</string>
+    <string name="healthy_verified_manual_progress">正在測試 %1$d/%2$d：%3$s</string>
+    <string name="healthy_verified_manual_confirm_title">要執行手動深度測速嗎？</string>
+    <string name="healthy_verified_manual_start">開始測試</string>
+    <string name="healthy_verified_manual_not_now">稍後再說</string>
 </resources>
