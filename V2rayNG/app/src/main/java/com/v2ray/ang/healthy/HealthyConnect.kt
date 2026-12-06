@@ -448,6 +448,7 @@ object HealthyConnect {
                 )
                 val worker = VerifiedDownloadWorker(app)
                 val qualified = ArrayList<QualifiedVerifiedCandidate>(VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET)
+                var networkFailureCount = 0
 
                 for ((index, candidate) in candidates.withIndex()) {
                     if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
@@ -474,6 +475,7 @@ object HealthyConnect {
                                 e,
                             )
                         }
+                        networkFailureCount++
                         LogUtil.w(
                             AppConfig.TAG,
                             "HealthyConnect: manual download candidate failed for ${candidate.guid}: ${e.message}",
@@ -483,6 +485,17 @@ object HealthyConnect {
                         it.copy(testedCount = index + 1, currentServer = "")
                     }
                     if (VerifiedDownloadRunPolicy.shouldStopManual(qualified.size, index + 1)) break
+                }
+
+                if (!VerifiedDownloadRunPolicy.shouldPublishManualResults(candidates.size, networkFailureCount)) {
+                    _verifiedDownloadState.update {
+                        it.copy(
+                            running = false,
+                            currentServer = "",
+                            message = app.getString(R.string.healthy_verified_manual_failed),
+                        )
+                    }
+                    return@launch
                 }
 
                 withContext(Dispatchers.IO) {
