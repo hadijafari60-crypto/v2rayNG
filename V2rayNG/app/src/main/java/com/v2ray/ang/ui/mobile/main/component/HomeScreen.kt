@@ -74,6 +74,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.TrafficStatsUiState
 import com.v2ray.ang.extension.toSpeedString
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.healthy.AutomaticDeepTestState
 import com.v2ray.ang.healthy.HealthyConnect
 import com.v2ray.ang.healthy.HealthyStage
 import com.v2ray.ang.healthy.HealthyState
@@ -269,6 +270,7 @@ fun HomeScreen(
 ) {
     val palette = homePalette()
     val downloadTestState by HealthyConnect.verifiedDownloadState.collectAsStateWithLifecycle()
+    val automaticDeepTestState by HealthyConnect.automaticDeepTestState.collectAsStateWithLifecycle()
     val verifiedRefreshTick by HealthyConnect.refreshTick.collectAsStateWithLifecycle()
     val connecting = healthyState.selecting && !isRunning
     val maintenanceRunning = healthyState.stage == HealthyStage.UPDATING_SUBSCRIPTIONS ||
@@ -280,6 +282,7 @@ fun HomeScreen(
     val messageIsError = healthyState.notice == null && healthyState.error != null
     var showServerPicker by remember { mutableStateOf(false) }
     var showDownloadTestConfirm by remember { mutableStateOf(false) }
+    var showHealthyDeepTestConfirm by remember { mutableStateOf(false) }
     var showComparisonConfirm by remember { mutableStateOf(false) }
 
     val title = when {
@@ -375,6 +378,7 @@ fun HomeScreen(
             palette = palette,
             onMaintenanceClick = onMaintenanceClick
         )
+        AutomaticDeepTestCard(state = automaticDeepTestState)
 
         if (message != null) {
             Text(
@@ -406,7 +410,7 @@ fun HomeScreen(
         val comparisonCandidate = topServers.firstOrNull { it.guid == selectedGuid }
             ?: topServers.firstOrNull()
         AlertDialog(
-            onDismissRequest = { if (!downloadTestState.running) showServerPicker = false },
+            onDismissRequest = { showServerPicker = false },
             title = {
                 Text(
                     stringResource(R.string.healthy_server_picker_title),
@@ -415,14 +419,14 @@ fun HomeScreen(
                 )
             },
             text = {
-                if (topServers.isEmpty()) {
-                    Text(
-                        stringResource(R.string.healthy_verified_empty_picker),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (topServers.isEmpty()) {
+                        Text(
+                            stringResource(R.string.healthy_verified_empty_picker),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
                         topServers.forEachIndexed { index, item ->
                             ServerPickItem(
                                 item = item,
@@ -437,75 +441,86 @@ fun HomeScreen(
                                 }
                             )
                         }
-                        if (hasVerifiedCandidates) {
-                            Spacer(Modifier.height(8.dp))
-                            TextButton(
-                                enabled = !downloadTestState.running && !HealthyConnect.isBusy(),
-                                onClick = { showDownloadTestConfirm = true }
-                            ) {
-                                Text(stringResource(R.string.healthy_verified_manual_test_button))
-                            }
-                            TextButton(
-                                enabled = !downloadTestState.running && !HealthyConnect.isBusy(),
-                                onClick = { showComparisonConfirm = true }
-                            ) {
-                                Text("Compare deep-test methods")
-                            }
+                    }
+
+                    if (hasVerifiedCandidates) {
+                        TextButton(
+                            enabled = !downloadTestState.running && !HealthyConnect.isBusy(),
+                            onClick = { showDownloadTestConfirm = true }
+                        ) {
+                            Text(stringResource(R.string.healthy_verified_manual_test_button))
                         }
-                        if (downloadTestState.running) {
-                            LinearProgressIndicator(
-                                progress = {
-                                    if (downloadTestState.totalCount > 0) {
-                                        downloadTestState.testedCount.toFloat() / downloadTestState.totalCount.toFloat()
-                                    } else 0f
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                stringResource(
-                                    R.string.healthy_verified_manual_progress,
-                                    downloadTestState.testedCount,
-                                    downloadTestState.totalCount,
-                                    downloadTestState.currentServer,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            TextButton(onClick = { HealthyConnect.cancelVerifiedDownloadTest() }) {
-                                Text(stringResource(R.string.action_cancel))
-                            }
-                        } else if (downloadTestState.message != null) {
-                            Text(downloadTestState.message.orEmpty(), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(
+                            enabled = !downloadTestState.running && !HealthyConnect.isBusy(),
+                            onClick = { showComparisonConfirm = true }
+                        ) {
+                            Text("Compare deep-test methods")
                         }
-                        val singleMbps = downloadTestState.comparisonSingleMbps
-                        val parallelMbps = downloadTestState.comparisonParallelMbps
-                        if (singleMbps != null && parallelMbps != null) {
-                            val difference = kotlin.math.abs(singleMbps - parallelMbps)
-                            val winner = when {
-                                singleMbps > parallelMbps -> stringResource(R.string.healthy_compare_single_wins)
-                                parallelMbps > singleMbps -> stringResource(R.string.healthy_compare_parallel_wins)
-                                else -> stringResource(R.string.healthy_compare_tie)
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(stringResource(R.string.healthy_compare_title), fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.titleSmall)
-                                Text(stringResource(R.string.healthy_compare_single, singleMbps,
-                                    downloadTestState.comparisonSingleDurationMillis ?: 0L), style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.healthy_compare_parallel, parallelMbps,
-                                    downloadTestState.comparisonParallelDurationMillis ?: 0L), style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.healthy_compare_winner, winner), fontWeight = FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.healthy_compare_difference, difference),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                    } else {
+                        TextButton(
+                            enabled = !downloadTestState.running && !HealthyConnect.isBusy(),
+                            onClick = { showHealthyDeepTestConfirm = true }
+                        ) {
+                            Text(stringResource(R.string.healthy_verified_discovery_button))
+                        }
+                    }
+
+                    if (downloadTestState.running) {
+                        LinearProgressIndicator(
+                            progress = {
+                                if (downloadTestState.totalCount > 0) {
+                                    downloadTestState.testedCount.toFloat() / downloadTestState.totalCount.toFloat()
+                                } else 0f
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            stringResource(
+                                R.string.healthy_verified_manual_progress,
+                                downloadTestState.testedCount,
+                                downloadTestState.totalCount,
+                                downloadTestState.currentServer,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { HealthyConnect.cancelVerifiedDownloadTest() }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                    } else if (downloadTestState.message != null) {
+                        Text(
+                            downloadTestState.message.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    val singleMbps = downloadTestState.comparisonSingleMbps
+                    val parallelMbps = downloadTestState.comparisonParallelMbps
+                    if (hasVerifiedCandidates && singleMbps != null && parallelMbps != null) {
+                        val difference = kotlin.math.abs(singleMbps - parallelMbps)
+                        val winner = when {
+                            singleMbps > parallelMbps -> stringResource(R.string.healthy_compare_single_wins)
+                            parallelMbps > singleMbps -> stringResource(R.string.healthy_compare_parallel_wins)
+                            else -> stringResource(R.string.healthy_compare_tie)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.healthy_compare_title), fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.healthy_compare_single, singleMbps,
+                                downloadTestState.comparisonSingleDurationMillis ?: 0L), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.healthy_compare_parallel, parallelMbps,
+                                downloadTestState.comparisonParallelDurationMillis ?: 0L), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.healthy_compare_winner, winner), fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.healthy_compare_difference, difference),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !downloadTestState.running,
                     onClick = { showServerPicker = false }
                 ) {
                     Text(stringResource(R.string.action_close), fontWeight = FontWeight.SemiBold)
@@ -531,6 +546,28 @@ fun HomeScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { showDownloadTestConfirm = false }) { Text(stringResource(R.string.healthy_verified_manual_not_now)) }
+                },
+                shape = RoundedCornerShape(24.dp),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        }
+        if (showHealthyDeepTestConfirm) {
+            AlertDialog(
+                onDismissRequest = { showHealthyDeepTestConfirm = false },
+                title = { Text(stringResource(R.string.healthy_verified_discovery_confirm_title)) },
+                text = { Text(stringResource(R.string.healthy_verified_discovery_details)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showHealthyDeepTestConfirm = false
+                        HealthyConnect.startHealthyDeepTest()
+                    }) {
+                        Text(stringResource(R.string.healthy_verified_discovery_start))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showHealthyDeepTestConfirm = false }) {
+                        Text(stringResource(R.string.healthy_verified_manual_not_now))
+                    }
                 },
                 shape = RoundedCornerShape(24.dp),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -917,6 +954,73 @@ private fun HealthyCard(
                     .clip(RoundedCornerShape(2.dp)),
                 color = if (failed) MaterialTheme.colorScheme.error else palette.accent,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        }
+    }
+}
+
+@Composable
+private fun AutomaticDeepTestCard(state: AutomaticDeepTestState) {
+    if (!state.running && !state.completed) return
+
+    HomeCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                stringResource(R.string.healthy_auto_deep_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                stringResource(
+                    R.string.healthy_auto_deep_progress,
+                    state.candidateCount,
+                    state.testedCount,
+                    state.qualifiedCount,
+                    state.admittedCount,
+                    state.failedCount,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (state.completed && state.candidateCount == 0) {
+                Text(
+                    stringResource(R.string.healthy_auto_deep_no_candidates),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (state.currentServers.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.healthy_auto_deep_current, state.currentServers.joinToString()),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else if (state.running) {
+                Text(
+                    stringResource(R.string.healthy_auto_deep_waiting),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            state.latestFailure?.let { failure ->
+                val reason = if (failure == "qualification") {
+                    stringResource(R.string.healthy_auto_deep_failure_qualification)
+                } else {
+                    failure.replace('_', ' ')
+                }
+                Text(
+                    stringResource(R.string.healthy_auto_deep_failure, reason),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            LinearProgressIndicator(
+                progress = {
+                    (state.testedCount.toFloat() /
+                        HealthyConnect.AUTOMATIC_DEEP_TEST_MAX_ATTEMPTS.toFloat()).coerceIn(0f, 1f)
+                },
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
