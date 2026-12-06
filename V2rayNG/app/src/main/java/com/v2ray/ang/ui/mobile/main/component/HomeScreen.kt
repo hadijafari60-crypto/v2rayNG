@@ -280,6 +280,7 @@ fun HomeScreen(
     val messageIsError = healthyState.notice == null && healthyState.error != null
     var showServerPicker by remember { mutableStateOf(false) }
     var showDownloadTestConfirm by remember { mutableStateOf(false) }
+    var showComparisonConfirm by remember { mutableStateOf(false) }
 
     val title = when {
         isRunning -> "Connected"
@@ -402,6 +403,8 @@ fun HomeScreen(
             loadServerPickerTop(5)
         }
         val hasVerifiedCandidates = loadVerifiedTop(1).isNotEmpty()
+        val comparisonCandidate = topServers.firstOrNull { it.guid == selectedGuid }
+            ?: topServers.firstOrNull()
         AlertDialog(
             onDismissRequest = { if (!downloadTestState.running) showServerPicker = false },
             title = {
@@ -441,6 +444,12 @@ fun HomeScreen(
                                 onClick = { showDownloadTestConfirm = true }
                             ) {
                                 Text(stringResource(R.string.healthy_verified_manual_test_button))
+                            }
+                            TextButton(
+                                enabled = !downloadTestState.running && !HealthyConnect.isBusy(),
+                                onClick = { showComparisonConfirm = true }
+                            ) {
+                                Text("Compare deep-test methods")
                             }
                         }
                         if (downloadTestState.running) {
@@ -503,6 +512,37 @@ fun HomeScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { showDownloadTestConfirm = false }) { Text(stringResource(R.string.healthy_verified_manual_not_now)) }
+                },
+                shape = RoundedCornerShape(24.dp),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        }
+        if (showComparisonConfirm) {
+            AlertDialog(
+                onDismissRequest = { showComparisonConfirm = false },
+                title = { Text("Compare deep-test methods") },
+                text = {
+                    Text(
+                        "Runs one 512 KiB single-connection download and four concurrent 128 KiB " +
+                            "downloads through ${comparisonCandidate?.remarks ?: "the selected Verified server"}. " +
+                            "Total payload is at most 1 MiB. This diagnostic does not change Verified membership or metrics."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = comparisonCandidate != null &&
+                            !downloadTestState.running && !HealthyConnect.isBusy(),
+                        onClick = {
+                            val guid = comparisonCandidate?.guid
+                            showComparisonConfirm = false
+                            if (guid != null) HealthyConnect.startVerifiedDownloadComparisonTest(guid)
+                        }
+                    ) { Text("Run comparison") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showComparisonConfirm = false }) {
+                        Text(stringResource(R.string.healthy_verified_manual_not_now))
+                    }
                 },
                 shape = RoundedCornerShape(24.dp),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
