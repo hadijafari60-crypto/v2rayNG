@@ -106,6 +106,8 @@ class VerifiedDownloadRunPolicyTest {
     fun emptyManualCandidateSetDoesNotPublishOrReplaceTheExistingPool() {
         assertFalse(VerifiedDownloadRunPolicy.shouldPublishManualResults(0))
         assertTrue(VerifiedDownloadRunPolicy.shouldPublishManualResults(1))
+        assertFalse(VerifiedDownloadRunPolicy.shouldPublishManualResults(1, networkFailureCount = 1))
+        assertFalse(VerifiedDownloadRunPolicy.shouldPublishManualResults(10, networkFailureCount = 2))
     }
 
     @Test
