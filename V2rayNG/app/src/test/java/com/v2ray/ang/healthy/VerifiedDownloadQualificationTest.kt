@@ -103,6 +103,12 @@ class VerifiedDownloadRunPolicyTest {
     }
 
     @Test
+    fun emptyManualCandidateSetDoesNotPublishOrReplaceTheExistingPool() {
+        assertFalse(VerifiedDownloadRunPolicy.shouldPublishManualResults(0))
+        assertTrue(VerifiedDownloadRunPolicy.shouldPublishManualResults(1))
+    }
+
+    @Test
     fun customAndComplexCandidatesAreNotCountedAsDownloadAttempts() {
         assertFalse(VerifiedDownloadRunPolicy.shouldAttemptCandidate(isCustom = true, isComplex = false))
         assertFalse(VerifiedDownloadRunPolicy.shouldAttemptCandidate(isCustom = false, isComplex = true))
