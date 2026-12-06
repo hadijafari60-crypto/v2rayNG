@@ -607,10 +607,13 @@ object HealthyConnect {
             try {
                 val completed = refreshVerifiedPool()
                 val completedState = _verifiedDownloadState.value
+                val qualifiedCount = withContext(Dispatchers.IO) { qualifiedVerifiedCount() }
                 val resultMessage = when {
                     !completed -> R.string.healthy_verified_refill_failed
                     manualTrigger && completedState.totalCount == 0 ->
                         R.string.healthy_verified_discovery_no_candidates
+                    manualTrigger && qualifiedCount == 0 ->
+                        R.string.healthy_verified_discovery_no_qualified
                     manualTrigger -> R.string.healthy_verified_discovery_finished
                     else -> R.string.healthy_verified_refill_finished
                 }
