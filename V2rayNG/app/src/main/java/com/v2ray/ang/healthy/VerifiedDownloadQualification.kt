@@ -47,6 +47,7 @@ internal object VerifiedDownloadQualification {
 internal object VerifiedDownloadRunPolicy {
     const val VERIFIED_POOL_SIZE = 10
     const val AUTOMATIC_MAX_ATTEMPTS = 20
+    const val AUTOMATIC_DEEP_TEST_CONCURRENCY = 2
     const val MANUAL_MAX_ATTEMPTS = 10
     const val MANUAL_SUCCESS_TARGET = 5
 

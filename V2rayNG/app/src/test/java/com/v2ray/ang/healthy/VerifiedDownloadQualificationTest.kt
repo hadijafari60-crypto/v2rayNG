@@ -113,6 +113,7 @@ class VerifiedDownloadRunPolicyTest {
     @Test
     fun automaticRunAndPoolLimitsMatchProductBounds() {
         assertEquals(20, VerifiedDownloadRunPolicy.AUTOMATIC_MAX_ATTEMPTS)
+        assertEquals(2, VerifiedDownloadRunPolicy.AUTOMATIC_DEEP_TEST_CONCURRENCY)
         assertEquals(10, VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE)
         assertEquals(10, VerifiedDownloadRunPolicy.MANUAL_MAX_ATTEMPTS)
         assertEquals(5, VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET)

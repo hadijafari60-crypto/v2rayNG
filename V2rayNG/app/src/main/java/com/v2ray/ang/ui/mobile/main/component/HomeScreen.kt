@@ -475,11 +475,30 @@ fun HomeScreen(
                                 Text(stringResource(R.string.action_cancel))
                             }
                         } else if (downloadTestState.message != null) {
-                            Text(
-                                downloadTestState.message.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text(downloadTestState.message.orEmpty(), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val singleMbps = downloadTestState.comparisonSingleMbps
+                        val parallelMbps = downloadTestState.comparisonParallelMbps
+                        if (singleMbps != null && parallelMbps != null) {
+                            val difference = kotlin.math.abs(singleMbps - parallelMbps)
+                            val winner = when {
+                                singleMbps > parallelMbps -> stringResource(R.string.healthy_compare_single_wins)
+                                parallelMbps > singleMbps -> stringResource(R.string.healthy_compare_parallel_wins)
+                                else -> stringResource(R.string.healthy_compare_tie)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.healthy_compare_title), fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.healthy_compare_single, singleMbps,
+                                    downloadTestState.comparisonSingleDurationMillis ?: 0L), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.healthy_compare_parallel, parallelMbps,
+                                    downloadTestState.comparisonParallelDurationMillis ?: 0L), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.healthy_compare_winner, winner), fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.healthy_compare_difference, difference),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }

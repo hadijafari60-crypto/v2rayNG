@@ -615,4 +615,13 @@
     <string name="healthy_verified_manual_confirm_title">Запустить ручной глубокий тест скорости?</string>
     <string name="healthy_verified_manual_start">Начать тест</string>
     <string name="healthy_verified_manual_not_now">Не сейчас</string>
+    <string name="healthy_compare_completed">Comparison complete.</string>
+    <string name="healthy_compare_title">Single vs Parallel results</string>
+    <string name="healthy_compare_single">Single: %1$.2f Mbps (%2$d ms)</string>
+    <string name="healthy_compare_parallel">Parallel: %1$.2f Mbps (%2$d ms)</string>
+    <string name="healthy_compare_single_wins">Single connection</string>
+    <string name="healthy_compare_parallel_wins">Parallel connections</string>
+    <string name="healthy_compare_tie">Tie</string>
+    <string name="healthy_compare_winner">Faster: %1$s</string>
+    <string name="healthy_compare_difference">Speed difference: %1$.2f Mbps</string>
 </resources>
