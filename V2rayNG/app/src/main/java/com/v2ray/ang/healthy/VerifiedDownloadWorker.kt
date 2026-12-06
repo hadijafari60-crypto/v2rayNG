@@ -10,6 +10,7 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.BoundedDownloadException
+import com.v2ray.ang.util.BoundedDownloadResult
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
@@ -84,6 +85,35 @@ internal object VerifiedDownloadEndpointPolicy {
 
         val remainingBytes = maximumSampleBytes - failure.bytesReceived
         return remainingBytes.takeIf { it >= minimumAlternateBytes }
+    }
+
+    /**
+     * Includes a partial primary body transfer in the fallback sample's measurement.
+     * BoundedDownloadException.elapsedMillis is request-wide, so subtract TTFB to retain
+     * the worker's existing body-only throughput semantics.
+     */
+    fun combinePartialBodyFailureWithFallback(
+        failure: BoundedDownloadException,
+        fallback: BoundedDownloadResult,
+    ): BoundedDownloadResult? {
+        if (failure.phase != "body" || failure.bytesReceived <= 0 ||
+            failure.elapsedMillis <= 0L || fallback.bytesReceived <= 0 ||
+            fallback.durationMillis <= 0L
+        ) return null
+
+        val primaryTtfbMillis = failure.ttfbMillis?.coerceAtLeast(0L) ?: 0L
+        val primaryBodyDurationMillis =
+            (failure.elapsedMillis - primaryTtfbMillis).coerceAtLeast(1L)
+        if (primaryBodyDurationMillis > Long.MAX_VALUE - fallback.durationMillis) return null
+
+        val combinedBytes = failure.bytesReceived.toLong() + fallback.bytesReceived.toLong()
+        if (combinedBytes > Int.MAX_VALUE) return null
+
+        return BoundedDownloadResult(
+            bytesReceived = combinedBytes.toInt(),
+            durationMillis = primaryBodyDurationMillis + fallback.durationMillis,
+            ttfbMillis = failure.ttfbMillis?.coerceAtLeast(0L) ?: fallback.ttfbMillis,
+        )
     }
 }
 
@@ -282,9 +312,12 @@ internal class VerifiedDownloadWorker(context: Context) {
                         "retrying on alternate endpoint within remaining payload budget",
                 )
                 phase = "sample1_hetzner_fsn1"
-                HttpUtil.downloadThroughSocks(
+                val fallback = HttpUtil.downloadThroughSocks(
                     FALLBACK_DOWNLOAD_URL, socksPort, fallbackBudget, SAMPLE_TIMEOUT_MS
                 )
+                VerifiedDownloadEndpointPolicy.combinePartialBodyFailureWithFallback(
+                    failure, fallback,
+                ) ?: fallback
             }
 
             phase = "sample2_${endpoint}"

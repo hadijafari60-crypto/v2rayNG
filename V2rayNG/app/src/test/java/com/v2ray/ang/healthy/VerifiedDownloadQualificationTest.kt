@@ -1,6 +1,7 @@
 package com.v2ray.ang.healthy
 
 import com.v2ray.ang.util.BoundedDownloadException
+import com.v2ray.ang.util.BoundedDownloadResult
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -262,6 +263,88 @@ class VerifiedDownloadEndpointPolicyTest {
         )
         assertEquals(412 * 1024, fallbackBudget)
         assertTrue(receivedFromPrimary + requireNotNull(fallbackBudget) <= 512 * 1024)
+    }
+
+    @Test
+    fun combinesPartialPrimaryBodyBytesAndDurationWithFallback() {
+        val failure = BoundedDownloadException(
+            bytesReceived = 100 * 1024,
+            elapsedMillis = 20_000,
+            phase = "body",
+            httpStatus = 200,
+            ttfbMillis = 100,
+        )
+        val fallback = BoundedDownloadResult(
+            bytesReceived = 412 * 1024,
+            durationMillis = 100,
+            ttfbMillis = 80,
+        )
+
+        val combined = requireNotNull(
+            VerifiedDownloadEndpointPolicy.combinePartialBodyFailureWithFallback(failure, fallback),
+        )
+
+        assertEquals(512 * 1024, combined.bytesReceived)
+        assertEquals(20_000L, combined.durationMillis)
+        assertEquals(100L, combined.ttfbMillis)
+    }
+
+    @Test
+    fun usesFallbackTtfbWhenPrimaryFailureDidNotCaptureIt() {
+        val failure = BoundedDownloadException(
+            bytesReceived = 64 * 1024,
+            elapsedMillis = 1_000,
+            phase = "body",
+        )
+        val fallback = BoundedDownloadResult(192 * 1024, 500, 75)
+
+        val combined = requireNotNull(
+            VerifiedDownloadEndpointPolicy.combinePartialBodyFailureWithFallback(failure, fallback),
+        )
+
+        assertEquals(256 * 1024, combined.bytesReceived)
+        assertEquals(1_500L, combined.durationMillis)
+        assertEquals(75L, combined.ttfbMillis)
+    }
+
+    @Test
+    fun doesNotCombineNonBodyOrZeroByteFailures() {
+        val fallback = BoundedDownloadResult(256 * 1024, 500, 75)
+        val failures = listOf(
+            BoundedDownloadException(64 * 1024, 1_000, "tls", ttfbMillis = 100),
+            BoundedDownloadException(0, 1_000, "body", ttfbMillis = 100),
+            BoundedDownloadException(64 * 1024, 0, "body", ttfbMillis = 100),
+        )
+
+        failures.forEach { failure ->
+            assertNull(
+                VerifiedDownloadEndpointPolicy.combinePartialBodyFailureWithFallback(failure, fallback),
+            )
+        }
+    }
+
+    @Test
+    fun combinedThroughputIncludesTimeSpentOnStalledPrimaryBody() {
+        val failure = BoundedDownloadException(
+            bytesReceived = 100 * 1024,
+            elapsedMillis = 20_000,
+            phase = "body",
+            ttfbMillis = 100,
+        )
+        val fallback = BoundedDownloadResult(412 * 1024, 100, 80)
+        val combined = requireNotNull(
+            VerifiedDownloadEndpointPolicy.combinePartialBodyFailureWithFallback(failure, fallback),
+        )
+
+        val combinedMbps = VerifiedDownloadComparisonPolicy.throughputMbps(
+            combined.bytesReceived, combined.durationMillis,
+        )
+        val fallbackOnlyMbps = VerifiedDownloadComparisonPolicy.throughputMbps(
+            fallback.bytesReceived, fallback.durationMillis,
+        )
+
+        assertEquals(0.2097152, requireNotNull(combinedMbps), 0.000001)
+        assertTrue(requireNotNull(fallbackOnlyMbps) > combinedMbps)
     }
 
     @Test
