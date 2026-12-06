@@ -279,6 +279,79 @@ object HealthyConnect {
     fun isBusy(): Boolean = maintenanceActive.value
 
     /**
+     * Starts a one-off single-versus-parallel diagnostic for the supplied Verified candidate.
+     * It shares the download operation lock but never changes pool membership or metrics.
+     */
+    fun startVerifiedDownloadComparisonTest(guid: String): Boolean {
+        synchronized(lock) {
+            if (!attached || switching || maintenanceActive.value || maintenanceJob?.isActive == true ||
+                selectionJob?.isActive == true || !verifiedDownloadActive.compareAndSet(false, true)
+            ) {
+                _verifiedDownloadState.update {
+                    it.copy(message = app.getString(R.string.healthy_verified_wait_for_idle))
+                }
+                return false
+            }
+        }
+
+        verifiedDownloadJob = scope.launch {
+            try {
+                if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
+                        withContext(Dispatchers.IO) { hasUnderlyingInternet() },
+                    )
+                ) {
+                    throw IllegalStateException("Underlying internet is not validated")
+                }
+                val profile = withContext(Dispatchers.IO) {
+                    MmkvManager.decodeServerConfig(guid)
+                } ?: throw IllegalArgumentException("Verified candidate not found")
+                _verifiedDownloadState.value = VerifiedDownloadState(
+                    running = true,
+                    totalCount = 1,
+                    currentServer = profile.remarks,
+                )
+                val result = VerifiedDownloadWorker(app).compareStrategies(guid)
+                    ?: throw IllegalStateException("Diagnostic comparison returned no result")
+                LogUtil.i(
+                    AppConfig.TAG,
+                    "HealthyConnect: comparison complete for $guid; " +
+                        "single=${result.singleConnectionMbps}Mbps " +
+                        "parallel=${result.parallelConnectionsMbps}Mbps",
+                )
+                _verifiedDownloadState.update {
+                    it.copy(
+                        running = false,
+                        testedCount = 1,
+                        currentServer = "",
+                        message = "Comparison complete; inspect logcat for single/parallel results.",
+                    )
+                }
+            } catch (e: CancellationException) {
+                _verifiedDownloadState.update {
+                    it.copy(
+                        running = false,
+                        currentServer = "",
+                        message = app.getString(R.string.healthy_verified_manual_cancelled),
+                    )
+                }
+                throw e
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "HealthyConnect: diagnostic comparison failed", e)
+                _verifiedDownloadState.update {
+                    it.copy(
+                        running = false,
+                        currentServer = "",
+                        message = app.getString(R.string.healthy_verified_manual_failed),
+                    )
+                }
+            } finally {
+                verifiedDownloadActive.set(false)
+            }
+        }
+        return true
+    }
+
+    /**
      * Runs the optional throughput check only after Verified already contains published candidates.
      * It is never called by maintenance or the hourly refresh loop.
      */

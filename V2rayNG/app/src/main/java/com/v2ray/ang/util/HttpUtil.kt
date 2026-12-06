@@ -8,7 +8,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Credentials
+import okhttp3.EventListener
+import okhttp3.Handshake
 import okhttp3.Headers
+import okhttp3.Protocol
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -32,6 +35,79 @@ data class BoundedDownloadResult(
     val ttfbMillis: Long,
 )
 
+/**
+ * Captures OkHttp's observable request stages. With SOCKS, remote DNS and parts of proxy
+ * negotiation may happen inside the proxy socket operation and are not separately observable.
+ */
+private class BoundedDownloadEventListener : EventListener() {
+    private val startedAt = android.os.SystemClock.elapsedRealtime()
+    private val events = ArrayList<String>()
+
+    @Volatile
+    private var currentPhase = "call_start"
+
+    @Synchronized
+    private fun mark(phase: String) {
+        currentPhase = phase
+        if (events.size < 20) {
+            val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            events += "$phase@${elapsed}ms"
+        }
+    }
+
+    @Synchronized
+    fun failurePhase(): String = when (currentPhase) {
+        "dns" -> "dns"
+        "connect_via_socks" -> "connect_or_socks"
+        "connect" -> "connect"
+        "tls" -> "tls"
+        "request_headers" -> "request"
+        "response_headers" -> "response_headers"
+        "response_body" -> "body"
+        "connect_complete" -> "tls_or_request"
+        "tls_complete" -> "request"
+        "request_headers_sent" -> "response_headers"
+        "response_headers_received" -> "body"
+        else -> "proxy_or_dns"
+    }
+
+    @Synchronized
+    fun summary(): String = events.joinToString(">")
+
+    override fun callStart(call: Call) = mark("call_start")
+    override fun dnsStart(call: Call, domainName: String) = mark("dns")
+    override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<InetAddress>) =
+        mark("dns_complete")
+
+    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) =
+        mark(if (proxy.type() == Proxy.Type.SOCKS) "connect_via_socks" else "connect")
+
+    override fun connectEnd(
+        call: Call,
+        inetSocketAddress: InetSocketAddress,
+        proxy: Proxy,
+        protocol: Protocol?,
+    ) = mark("connect_complete")
+
+    override fun secureConnectStart(call: Call) = mark("tls")
+    override fun secureConnectEnd(call: Call, handshake: Handshake?) = mark("tls_complete")
+    override fun requestHeadersStart(call: Call) = mark("request_headers")
+    override fun requestHeadersEnd(call: Call, request: Request) = mark("request_headers_sent")
+    override fun responseHeadersStart(call: Call) = mark("response_headers")
+    override fun responseHeadersEnd(call: Call, response: Response) = mark("response_headers_received")
+    override fun responseBodyStart(call: Call) = mark("response_body")
+    override fun responseBodyEnd(call: Call, byteCount: Long) = mark("response_body_complete")
+
+    override fun callFailed(call: Call, ioe: IOException) {
+        synchronized(this) {
+            if (events.size < 20) {
+                val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                events += "call_failed@${elapsed}ms"
+            }
+        }
+    }
+}
+
 /** Failure details for bounded proxy downloads, without logging response bodies or credentials. */
 internal class BoundedDownloadException(
     val bytesReceived: Int,
@@ -39,6 +115,7 @@ internal class BoundedDownloadException(
     val phase: String,
     val httpStatus: Int? = null,
     val ttfbMillis: Long? = null,
+    val diagnostics: String? = null,
     cause: Throwable? = null,
 ) : IOException(
     buildString {
@@ -335,7 +412,9 @@ object HttpUtil {
         require(maxBytes > 0) { "maxBytes must be positive" }
         require(timeoutMs > 0) { "timeoutMs must be positive" }
 
+        val eventTrace = BoundedDownloadEventListener()
         val client = OkHttpClient.Builder()
+            .eventListener(eventTrace)
             .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(LOOPBACK, socksPort)))
             .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
@@ -372,7 +451,8 @@ object HttpUtil {
                             BoundedDownloadException(
                                 bytesReceived = 0,
                                 elapsedMillis = elapsedMillis(),
-                                phase = "connection",
+                                phase = eventTrace.failurePhase(),
+                                diagnostics = eventTrace.summary(),
                                 cause = e,
                             ),
                         ),
@@ -395,6 +475,7 @@ object HttpUtil {
                                     phase = "http",
                                     httpStatus = it.code,
                                     ttfbMillis = ttfbMillis,
+                                    diagnostics = eventTrace.summary(),
                                 )
                             }
                             val body = it.body ?: throw BoundedDownloadException(
@@ -403,6 +484,7 @@ object HttpUtil {
                                 phase = "headers",
                                 httpStatus = it.code,
                                 ttfbMillis = ttfbMillis,
+                                diagnostics = eventTrace.summary(),
                             )
                             val bodyStartedAt = android.os.SystemClock.elapsedRealtime()
                             body.byteStream().use { input ->
@@ -423,6 +505,7 @@ object HttpUtil {
                                     phase = "body",
                                     httpStatus = it.code,
                                     ttfbMillis = ttfbMillis,
+                                    diagnostics = eventTrace.summary(),
                                 )
                             }
                             BoundedDownloadResult(received, durationMillis, ttfbMillis ?: 0L)
@@ -437,6 +520,7 @@ object HttpUtil {
                                 phase = "body",
                                 httpStatus = responseStatus,
                                 ttfbMillis = ttfbMillis,
+                                diagnostics = eventTrace.summary(),
                                 cause = e,
                             ),
                         )

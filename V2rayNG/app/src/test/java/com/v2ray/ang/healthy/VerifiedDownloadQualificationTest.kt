@@ -54,6 +54,39 @@ class VerifiedDownloadQualificationTest {
     }
 }
 
+class VerifiedDownloadComparisonPolicyTest {
+
+    @Test
+    fun splitsSamePayloadBudgetAcrossFourParallelStreams() {
+        val chunks = VerifiedDownloadComparisonPolicy.splitByteBudget(512 * 1024, 4)
+
+        assertEquals(listOf(128 * 1024, 128 * 1024, 128 * 1024, 128 * 1024), chunks)
+        assertEquals(512 * 1024, requireNotNull(chunks).sum())
+    }
+
+    @Test
+    fun distributesRemainderWithoutExceedingTotalBudget() {
+        val chunks = requireNotNull(VerifiedDownloadComparisonPolicy.splitByteBudget(10, 4))
+
+        assertEquals(listOf(3, 3, 2, 2), chunks)
+        assertEquals(10, chunks.sum())
+    }
+
+    @Test
+    fun rejectsInvalidParallelByteBudgets() {
+        assertNull(VerifiedDownloadComparisonPolicy.splitByteBudget(0, 4))
+        assertNull(VerifiedDownloadComparisonPolicy.splitByteBudget(3, 4))
+        assertNull(VerifiedDownloadComparisonPolicy.splitByteBudget(10, 1))
+    }
+
+    @Test
+    fun computesAggregateThroughputAndRejectsInvalidMeasurements() {
+        assertEquals(4.194304, VerifiedDownloadComparisonPolicy.throughputMbps(512 * 1024, 1_000)!!, 0.000001)
+        assertNull(VerifiedDownloadComparisonPolicy.throughputMbps(0, 1_000))
+        assertNull(VerifiedDownloadComparisonPolicy.throughputMbps(100, 0))
+    }
+}
+
 class VerifiedDownloadRunPolicyTest {
 
     @Test
@@ -204,6 +237,8 @@ class VerifiedDownloadEndpointPolicyTest {
     fun fallsBackToFullBudgetWhenFirstSampleFailsBeforeReceivingPayload() {
         val failures = listOf(
             BoundedDownloadException(0, 120, "connection"),
+            BoundedDownloadException(0, 120, "connect_or_socks"),
+            BoundedDownloadException(0, 120, "tls"),
             BoundedDownloadException(0, 250, "headers", httpStatus = 200),
             BoundedDownloadException(0, 250, "http", httpStatus = 503),
             BoundedDownloadException(0, 400, "body", httpStatus = 200),

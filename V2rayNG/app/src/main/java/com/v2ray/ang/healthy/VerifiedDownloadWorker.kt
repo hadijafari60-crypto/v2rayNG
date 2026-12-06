@@ -16,6 +16,9 @@ import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import libv2ray.CoreCallbackHandler
 import java.io.IOException
@@ -26,6 +29,32 @@ internal data class VerifiedDownloadResult(
     val averageTtfbMillis: Long,
     val testedAt: Long,
 )
+
+/** Diagnostic-only result; it is deliberately not accepted by Verified qualification. */
+internal data class VerifiedDownloadComparisonResult(
+    val endpoint: String,
+    val singleConnectionMbps: Double,
+    val parallelConnectionsMbps: Double,
+    val singleDurationMillis: Long,
+    val parallelDurationMillis: Long,
+    val singleBytes: Int,
+    val parallelBytes: Int,
+)
+
+internal object VerifiedDownloadComparisonPolicy {
+    fun splitByteBudget(totalBytes: Int, parallelism: Int): List<Int>? {
+        if (totalBytes <= 0 || parallelism < 2 || totalBytes < parallelism) return null
+        val baseBytes = totalBytes / parallelism
+        val remainder = totalBytes % parallelism
+        return List(parallelism) { index -> baseBytes + if (index < remainder) 1 else 0 }
+    }
+
+    fun throughputMbps(bytes: Int, durationMillis: Long): Double? {
+        if (bytes <= 0 || durationMillis <= 0L) return null
+        val result = bytes.toDouble() * 8.0 / (durationMillis.toDouble() * 1000.0)
+        return result.takeIf { it.isFinite() && it > 0.0 }
+    }
+}
 
 /**
  * Allows one alternate-endpoint attempt for the first sample only. Bytes already received from
@@ -45,7 +74,8 @@ internal object VerifiedDownloadEndpointPolicy {
         if (failure.bytesReceived < 0 || failure.bytesReceived >= maximumSampleBytes) return null
 
         val fallbackAllowed = when (failure.phase) {
-            "connection", "headers" -> failure.bytesReceived == 0
+            "connection", "proxy_or_dns", "dns", "connect", "connect_or_socks", "tls",
+            "request", "response_headers", "tls_or_request", "headers" -> failure.bytesReceived == 0
             "http" -> failure.bytesReceived == 0 && failure.httpStatus != null
             "body" -> true
             else -> false
@@ -64,6 +94,137 @@ internal class VerifiedDownloadWorker(context: Context) {
         withContext(Dispatchers.IO) {
             testOnIo(guid)
         }
+
+    /**
+     * Opt-in diagnostic only: compares one 512 KiB transfer with four concurrent 128 KiB
+     * transfers against the same endpoint. Total payload is capped at 1 MiB and no Verified
+     * qualification, metadata write, or pool publication is performed.
+     */
+    suspend fun compareStrategies(guid: String): VerifiedDownloadComparisonResult? =
+        withContext(Dispatchers.IO) {
+            compareStrategiesOnIo(guid)
+        }
+
+    private suspend fun compareStrategiesOnIo(guid: String): VerifiedDownloadComparisonResult? {
+        var phase = "profile"
+        var primaryFailure: Throwable? = null
+        var stopController: (() -> Unit)? = null
+        try {
+            val profile = MmkvManager.decodeServerConfig(guid) ?: return null
+            if (profile.configType == EConfigType.CUSTOM || profile.configType.isComplexType()) return null
+
+            phase = "config"
+            val configResult = CoreConfigManager.getV2rayConfig4Speedtest(appContext, guid)
+            if (!configResult.status) {
+                throw IOException(configResult.errorMessage.ifBlank { "Unable to build candidate config" })
+            }
+            val socksPort = Utils.findRandomFreePort()
+            if (socksPort !in 1..65535) throw IOException("Unable to allocate local SOCKS port")
+            val configJson = JsonUtil.parseString(configResult.content)
+                ?.takeIf { it.isJsonObject }
+                ?.asJsonObject
+                ?: throw IOException("Candidate config is not a JSON object")
+            configureSocksInbound(configJson, socksPort)
+
+            phase = "core_environment"
+            CoreNativeManager.initCoreEnv(appContext)
+            val controller = CoreNativeManager.newCoreController(DownloadTestCoreCallback())
+            stopController = { controller.stopLoop() }
+
+            phase = "core_start"
+            controller.startLoop(configJson.toString(), 0)
+            if (!controller.isRunning) throw IOException("Temporary core failed to start")
+
+            suspend fun runSingle(): Pair<Int, Long> {
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                val result = HttpUtil.downloadThroughSocks(
+                    DOWNLOAD_URL, socksPort, MAX_BYTES_PER_SAMPLE, SAMPLE_TIMEOUT_MS
+                )
+                return result.bytesReceived to
+                    (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(1L)
+            }
+
+            suspend fun runParallel(): Pair<Int, Long> {
+                val budgets = VerifiedDownloadComparisonPolicy.splitByteBudget(
+                    MAX_BYTES_PER_SAMPLE, COMPARISON_PARALLELISM
+                ) ?: throw IOException("Invalid parallel comparison byte budget")
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                val results = coroutineScope {
+                    budgets.map { byteBudget ->
+                        async(Dispatchers.IO) {
+                            HttpUtil.downloadThroughSocks(
+                                DOWNLOAD_URL, socksPort, byteBudget, SAMPLE_TIMEOUT_MS
+                            )
+                        }
+                    }.awaitAll()
+                }
+                return results.sumOf { it.bytesReceived } to
+                    (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(1L)
+            }
+
+            // Alternate order by candidate identity to reduce systematic warm-up/order bias.
+            phase = "comparison"
+            val singleFirst = (guid.hashCode() and 1) == 0
+            val single: Pair<Int, Long>
+            val parallel: Pair<Int, Long>
+            if (singleFirst) {
+                single = runSingle()
+                parallel = runParallel()
+            } else {
+                parallel = runParallel()
+                single = runSingle()
+            }
+
+            val singleMbps = VerifiedDownloadComparisonPolicy.throughputMbps(single.first, single.second)
+                ?: throw IOException("Single-connection comparison result is not measurable")
+            val parallelMbps = VerifiedDownloadComparisonPolicy.throughputMbps(parallel.first, parallel.second)
+                ?: throw IOException("Parallel comparison result is not measurable")
+            return VerifiedDownloadComparisonResult(
+                endpoint = "cloudflare",
+                singleConnectionMbps = singleMbps,
+                parallelConnectionsMbps = parallelMbps,
+                singleDurationMillis = single.second,
+                parallelDurationMillis = parallel.second,
+                singleBytes = single.first,
+                parallelBytes = parallel.first,
+            ).also {
+                LogUtil.i(
+                    AppConfig.TAG,
+                    "VerifiedDownloadWorker: comparison candidate=$guid endpoint=${it.endpoint} " +
+                        "singleMbps=${"%.3f".format(java.util.Locale.US, it.singleConnectionMbps)} " +
+                        "parallelMbps=${"%.3f".format(java.util.Locale.US, it.parallelConnectionsMbps)} " +
+                        "singleMs=${it.singleDurationMillis} parallelMs=${it.parallelDurationMillis} " +
+                        "singleBytes=${it.singleBytes} parallelBytes=${it.parallelBytes} " +
+                        "parallelism=$COMPARISON_PARALLELISM payloadCap=${2 * MAX_BYTES_PER_SAMPLE}",
+                )
+            }
+        } catch (e: Throwable) {
+            primaryFailure = e
+            if (e is CancellationException || e is Error) throw e
+            LogUtil.w(
+                AppConfig.TAG,
+                "VerifiedDownloadWorker: comparison candidate=$guid phase=$phase " +
+                    "causeChain=${formatCauseChain(e)}",
+            )
+            throw IOException("Diagnostic comparison failed during $phase", e)
+        } finally {
+            try {
+                stopController?.invoke()
+            } catch (cleanupFailure: Exception) {
+                LogUtil.e(
+                    AppConfig.TAG,
+                    "VerifiedDownloadWorker: failed to stop comparison core for $guid",
+                    cleanupFailure,
+                )
+                val operationFailure = primaryFailure
+                if (operationFailure != null) {
+                    operationFailure.addSuppressed(cleanupFailure)
+                } else {
+                    throw IllegalStateException("Failed to stop comparison core for $guid", cleanupFailure)
+                }
+            }
+        }
+    }
 
     private suspend fun testOnIo(guid: String): VerifiedDownloadResult? {
         var phase = "profile"
@@ -115,7 +276,9 @@ internal class VerifiedDownloadWorker(context: Context) {
                     "VerifiedDownloadWorker: candidate=${guid} phase=sample1 endpoint=cloudflare " +
                         "bytes=${failure.bytesReceived} fallbackBudget=$fallbackBudget " +
                         "elapsedMs=${failure.elapsedMillis} http=${failure.httpStatus ?: "none"} " +
-                        "error=${failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName}; " +
+                        "error=${failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName} " +
+                        "diagnostics=${failure.diagnostics ?: "none"} " +
+                        "causeChain=${formatCauseChain(failure)}; " +
                         "retrying on alternate endpoint within remaining payload budget",
                 )
                 phase = "sample1_hetzner_fsn1"
@@ -156,7 +319,8 @@ internal class VerifiedDownloadWorker(context: Context) {
                     "bytes=${downloadFailure?.bytesReceived ?: "unknown"} " +
                     "elapsedMs=${downloadFailure?.elapsedMillis ?: "unknown"} " +
                     "http=${downloadFailure?.httpStatus ?: "unknown"} " +
-                    "error=${e.javaClass.simpleName}: ${e.message}",
+                    "diagnostics=${downloadFailure?.diagnostics ?: "none"} " +
+                    "causeChain=${formatCauseChain(e)}",
             )
             throw IOException("Candidate $guid failed during $phase", e)
         } finally {
@@ -225,6 +389,21 @@ internal class VerifiedDownloadWorker(context: Context) {
     private fun toMbps(bytes: Int, durationMillis: Long): Double =
         bytes.toDouble() * 8.0 / (durationMillis.coerceAtLeast(1L).toDouble() * 1000.0)
 
+    private fun formatCauseChain(error: Throwable): String =
+        generateSequence(error) { it.cause }
+            .take(5)
+            .joinToString(" <- ") { cause ->
+                val safeMessage = cause.message
+                    ?.replace(Regex("https?://\\S+"), "<url>")
+                    ?.replace(Regex("\\s+"), " ")
+                    ?.take(120)
+                if (safeMessage.isNullOrBlank()) {
+                    cause.javaClass.simpleName
+                } else {
+                    "${cause.javaClass.simpleName}[$safeMessage]"
+                }
+            }
+
     private class DownloadTestCoreCallback : CoreCallbackHandler {
         override fun startup(): Long = 0L
         override fun shutdown(): Long = 0L
@@ -236,6 +415,7 @@ internal class VerifiedDownloadWorker(context: Context) {
         const val MAX_BYTES_PER_SAMPLE = 512 * 1024
         const val MIN_FALLBACK_SAMPLE_BYTES = 256 * 1024
         const val SAMPLE_TIMEOUT_MS = 20_000
+        const val COMPARISON_PARALLELISM = 4
         const val DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=524288"
         const val FALLBACK_DOWNLOAD_URL = "https://fsn1-speed.hetzner.com/100MB.bin"
     }
