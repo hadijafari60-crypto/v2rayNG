@@ -343,8 +343,9 @@ class VerifiedDownloadEndpointPolicyTest {
             fallback.bytesReceived, fallback.durationMillis,
         )
 
-        assertEquals(0.2097152, requireNotNull(combinedMbps), 0.000001)
-        assertTrue(requireNotNull(fallbackOnlyMbps) > combinedMbps)
+        val measuredMbps = requireNotNull(combinedMbps)
+        assertEquals(0.2097152, measuredMbps, 0.000001)
+        assertTrue(requireNotNull(fallbackOnlyMbps) > measuredMbps)
     }
 
     @Test
