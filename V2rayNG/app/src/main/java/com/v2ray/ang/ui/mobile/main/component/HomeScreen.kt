@@ -1023,7 +1023,6 @@ private fun AutomaticDeepTestDetails(state: AutomaticDeepTestState) {
                 },
                 modifier = Modifier.fillMaxWidth()
             )
-        }
     }
 }
 
