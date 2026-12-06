@@ -63,4 +63,6 @@ internal object VerifiedDownloadRunPolicy {
 
     fun shouldStopManual(acceptedCount: Int, attemptedCount: Int): Boolean =
         acceptedCount >= MANUAL_SUCCESS_TARGET || attemptedCount >= MANUAL_MAX_ATTEMPTS
+
+    fun shouldPublishManualResults(candidateCount: Int): Boolean = candidateCount > 0
 }
