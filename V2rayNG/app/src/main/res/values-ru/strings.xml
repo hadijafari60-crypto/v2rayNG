@@ -624,4 +624,18 @@
     <string name="healthy_compare_tie">Tie</string>
     <string name="healthy_compare_winner">Faster: %1$s</string>
     <string name="healthy_compare_difference">Speed difference: %1$.2f Mbps</string>
+    <string name="healthy_auto_deep_title">Automatic Deep Test</string>
+    <string name="healthy_auto_deep_progress">Found %1$d candidates · tested %2$d · qualified %3$d · added %4$d · failed %5$d</string>
+    <string name="healthy_auto_deep_current">Currently testing: %1$s</string>
+    <string name="healthy_auto_deep_waiting">Waiting for eligible candidates…</string>
+    <string name="healthy_auto_deep_failure">Latest failure: %1$s</string>
+    <string name="healthy_auto_deep_failure_qualification">Below speed/stability requirements</string>
+    <string name="healthy_auto_deep_no_candidates">No eligible candidates were discovered in this run.</string>
+    <string name="healthy_verified_discovery_button">Deep Test Healthy</string>
+    <string name="healthy_verified_discovery_confirm_title">Run Deep Test on Healthy candidates?</string>
+    <string name="healthy_verified_discovery_details">Tests up to 20 Healthy candidates. Each candidate uses two bounded downloads of up to 512 KiB each (about 20 MiB payload total, plus network overhead). Only candidates that pass qualification are added to Verified.</string>
+    <string name="healthy_verified_discovery_start">Start Deep Test</string>
+    <string name="healthy_verified_discovery_no_candidates">No eligible Healthy candidates were found. Run Update first.</string>
+    <string name="healthy_verified_discovery_finished">Healthy Deep Test finished.</string>
+    <string name="healthy_verified_manual_no_candidates">No eligible Verified candidates were available. The existing Verified pool was left unchanged.</string>
 </resources>
