@@ -620,4 +620,18 @@
     <string name="healthy_compare_tie">برابر</string>
     <string name="healthy_compare_winner">روش سریع‌تر: %1$s</string>
     <string name="healthy_compare_difference">اختلاف سرعت: %1$.2f مگابیت‌برثانیه</string>
+    <string name="healthy_auto_deep_title">تست عمیق خودکار</string>
+    <string name="healthy_auto_deep_progress">%1$d کاندیدا پیدا شد · تست‌شده: %2$d · واجد شرایط: %3$d · اضافه‌شده: %4$d · ناموفق: %5$d</string>
+    <string name="healthy_auto_deep_current">در حال تست: %1$s</string>
+    <string name="healthy_auto_deep_waiting">در انتظار پیدا شدن کاندیداهای قابل‌تست…</string>
+    <string name="healthy_auto_deep_failure">آخرین خطا: %1$s</string>
+    <string name="healthy_auto_deep_failure_qualification">سرعت یا پایداری کمتر از حد مجاز</string>
+    <string name="healthy_auto_deep_no_candidates">در این اجرا کاندیدای قابل‌تستی پیدا نشد.</string>
+    <string name="healthy_verified_discovery_button">دیپ تست سرورهای Healthy</string>
+    <string name="healthy_verified_discovery_confirm_title">دیپ تست سرورهای Healthy اجرا شود؟</string>
+    <string name="healthy_verified_discovery_details">حداکثر ۲۰ کاندیدای Healthy بررسی می‌شوند. برای هر کاندیدا دو دانلود محدود تا سقف ۵۱۲ کیلوبایت انجام می‌شود (در مجموع حدود ۲۰ مگابایت داده، به‌علاوه سربار شبکه). فقط سرورهای واجد شرایط وارد Verified می‌شوند.</string>
+    <string name="healthy_verified_discovery_start">شروع دیپ تست</string>
+    <string name="healthy_verified_discovery_no_candidates">کاندیدای قابل‌تستی در Healthy پیدا نشد. ابتدا Update را اجرا کنید.</string>
+    <string name="healthy_verified_discovery_finished">دیپ تست سرورهای Healthy تمام شد.</string>
+    <string name="healthy_verified_manual_no_candidates">هیچ کاندیدای واجد شرایطی در Verified نبود؛ فهرست قبلی بدون تغییر باقی ماند.</string>
 </resources>
