@@ -147,6 +147,18 @@ data class VerifiedDownloadState(
     val comparisonParallelDurationMillis: Long? = null,
 )
 
+data class AutomaticDeepTestState(
+    val running: Boolean = false,
+    val completed: Boolean = false,
+    val candidateCount: Int = 0,
+    val testedCount: Int = 0,
+    val qualifiedCount: Int = 0,
+    val admittedCount: Int = 0,
+    val failedCount: Int = 0,
+    val currentServers: List<String> = emptyList(),
+    val latestFailure: String? = null,
+)
+
 data class HealthyState(
     val stage: HealthyStage = HealthyStage.IDLE,
     val selecting: Boolean = false,
@@ -189,6 +201,7 @@ object HealthyConnect {
     const val VERIFIED_GROUP_NAME = "Verified"
     const val VERIFIED_PENDING_PREFIX = "__verified_pending__:"
     const val POOL_SIZE = 50
+    const val AUTOMATIC_DEEP_TEST_MAX_ATTEMPTS = VerifiedDownloadRunPolicy.AUTOMATIC_MAX_ATTEMPTS
 
     private const val VERIFIED_CANDIDATE_LIMIT = VerifiedDownloadRunPolicy.AUTOMATIC_MAX_ATTEMPTS
     private const val VERIFIED_POOL_SIZE = VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE
@@ -256,6 +269,8 @@ object HealthyConnect {
     private val maintenanceActive = MutableStateFlow(false)
     private val _verifiedDownloadState = MutableStateFlow(VerifiedDownloadState())
     val verifiedDownloadState: StateFlow<VerifiedDownloadState> = _verifiedDownloadState.asStateFlow()
+    private val _automaticDeepTestState = MutableStateFlow(AutomaticDeepTestState())
+    val automaticDeepTestState: StateFlow<AutomaticDeepTestState> = _automaticDeepTestState.asStateFlow()
     private val verifiedDownloadActive = AtomicBoolean(false)
     @Volatile private var automaticDeepCandidateChannel: SendChannel<String>? = null
     private var verifiedDownloadJob: Job? = null
@@ -367,6 +382,14 @@ object HealthyConnect {
     }
 
     /**
+     * Manually starts Deep Test discovery from Healthy when no qualified Verified server is available.
+     * Only candidates that pass the existing download qualification can enter Verified.
+     */
+    fun startHealthyDeepTest(): Boolean = synchronized(lock) {
+        startBackgroundVerifiedRefillLocked(manualTrigger = true)
+    }
+
+    /**
      * Runs the optional throughput check only after Verified already contains published candidates.
      * It is never called by maintenance or the hourly refresh loop.
      */
@@ -410,6 +433,13 @@ object HealthyConnect {
                         }
                         .sortedWith(compareBy<VerifiedCandidate>({ it.delayMillis }, { it.guid }))
                         .take(VERIFIED_DOWNLOAD_CANDIDATE_LIMIT)
+                }
+
+                if (!VerifiedDownloadRunPolicy.shouldPublishManualResults(candidates.size)) {
+                    _verifiedDownloadState.value = VerifiedDownloadState(
+                        message = app.getString(R.string.healthy_verified_manual_no_candidates),
+                    )
+                    return@launch
                 }
 
                 _verifiedDownloadState.value = VerifiedDownloadState(
@@ -546,27 +576,33 @@ object HealthyConnect {
 
     /** Runs the automatic Healthy refill as a distinct operation after a short manual result. */
     /** Caller holds [lock] to make the manual-to-refill ownership handoff atomic. */
-    private fun startBackgroundVerifiedRefillLocked() {
+    private fun startBackgroundVerifiedRefillLocked(manualTrigger: Boolean = false): Boolean {
         if (!attached || switching || maintenanceActive.value || maintenanceJob?.isActive == true ||
             selectionJob?.isActive == true ||
             !verifiedDownloadActive.compareAndSet(false, true)
-        ) return
+        ) {
+            if (manualTrigger) {
+                _verifiedDownloadState.update {
+                    it.copy(message = app.getString(R.string.healthy_verified_wait_for_idle))
+                }
+            }
+            return false
+        }
 
         verifiedDownloadJob = scope.launch {
-            _verifiedDownloadState.value = VerifiedDownloadState(
-                running = true,
-            )
+            _verifiedDownloadState.value = VerifiedDownloadState(running = true)
             try {
                 val completed = refreshVerifiedPool()
+                val completedState = _verifiedDownloadState.value
+                val resultMessage = when {
+                    !completed -> R.string.healthy_verified_refill_failed
+                    manualTrigger && completedState.totalCount == 0 ->
+                        R.string.healthy_verified_discovery_no_candidates
+                    manualTrigger -> R.string.healthy_verified_discovery_finished
+                    else -> R.string.healthy_verified_refill_finished
+                }
                 _verifiedDownloadState.update {
-                    it.copy(
-                        running = false,
-                        currentServer = "",
-                        message = app.getString(
-                            if (completed) R.string.healthy_verified_refill_finished
-                            else R.string.healthy_verified_refill_failed,
-                        ),
-                    )
+                    it.copy(running = false, currentServer = "", message = app.getString(resultMessage))
                 }
             } catch (e: CancellationException) {
                 _verifiedDownloadState.update {
@@ -582,6 +618,7 @@ object HealthyConnect {
                 verifiedDownloadActive.set(false)
             }
         }
+        return true
     }
 
     fun cancelVerifiedDownloadTest() {
@@ -1173,6 +1210,8 @@ object HealthyConnect {
         if (groupsCreated) {
             _refreshTick.update { it + 1 }
         }
+        _automaticDeepTestState.value = AutomaticDeepTestState(running = true)
+        val activeDeepTests = ConcurrentHashMap<String, String>()
 
         // Sort short waves of discovered servers, then deep-test them while discovery continues.
         val discovered = Channel<String>(Channel.UNLIMITED)
@@ -1207,7 +1246,10 @@ object HealthyConnect {
                         VerifiedCandidate(guid, profile, delayMillis)
                     }.sortedWith(compareBy<VerifiedCandidate>({ it.delayMillis }, { it.guid }))
                 }
-                ordered.forEach { deepCandidates.send(it) }
+                ordered.forEach { candidate ->
+                    deepCandidates.send(candidate)
+                    _automaticDeepTestState.update { it.copy(candidateCount = it.candidateCount + 1) }
+                }
             }
         }
         val workers = List(VerifiedDownloadRunPolicy.AUTOMATIC_DEEP_TEST_CONCURRENCY) {
@@ -1215,7 +1257,7 @@ object HealthyConnect {
                 for (candidate in deepCandidates) {
                     if (attempts.get() >= VERIFIED_CANDIDATE_LIMIT) break
                     try {
-                        runAutomaticDeepCandidate(candidate, attempts, poolWasFull)
+                        runAutomaticDeepCandidate(candidate, attempts, poolWasFull, activeDeepTests)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1275,6 +1317,9 @@ object HealthyConnect {
             deepCandidates.close()
             if (!currentCoroutineContext().isActive) workers.forEach { it.cancel() }
             withContext(NonCancellable) { workers.joinAll() }
+            _automaticDeepTestState.update {
+                it.copy(running = false, completed = true, currentServers = emptyList())
+            }
         }
         val count = syncPool()
         if (withContext(Dispatchers.IO) { hasUnderlyingInternet() == true }) markRefreshed()
@@ -1482,23 +1527,60 @@ object HealthyConnect {
         candidate: VerifiedCandidate,
         attempts: AtomicInteger,
         poolWasFull: Boolean,
+        activeDeepTests: ConcurrentHashMap<String, String>,
     ) {
         if (!poolWasFull && withContext(Dispatchers.IO) { qualifiedVerifiedCount() >= VERIFIED_POOL_SIZE }) return
         if (attempts.incrementAndGet() > VERIFIED_CANDIDATE_LIMIT) return
         _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS) }
+        _automaticDeepTestState.update { it.copy(testedCount = it.testedCount + 1) }
+        activeDeepTests[candidate.guid] = candidate.profile.remarks.ifBlank { candidate.guid }
+        _automaticDeepTestState.update { it.copy(currentServers = activeDeepTests.values.toList()) }
+
         try {
-            val result = VerifiedDownloadWorker(app).test(candidate.guid) ?: return
+            val result = VerifiedDownloadWorker(app).test(candidate.guid)
+            if (result == null) {
+                _automaticDeepTestState.update {
+                    it.copy(failedCount = it.failedCount + 1, latestFailure = "qualification")
+                }
+                LogUtil.i(AppConfig.TAG, "HealthyConnect: automatic deep candidate rejected by qualification " + candidate.guid)
+                return
+            }
+
+            _automaticDeepTestState.update { it.copy(qualifiedCount = it.qualifiedCount + 1) }
             if (publishAutomaticVerifiedCandidate(candidate, result, poolWasFull)) {
+                _automaticDeepTestState.update { it.copy(admittedCount = it.admittedCount + 1) }
                 LogUtil.i(AppConfig.TAG, "HealthyConnect: immediately admitted deep-qualified candidate " + candidate.guid)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: java.io.IOException) {
+            _automaticDeepTestState.update {
+                it.copy(failedCount = it.failedCount + 1, latestFailure = automaticDeepFailureLabel(e))
+            }
             if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(withContext(Dispatchers.IO) { hasUnderlyingInternet() })) {
                 throw IllegalStateException("Underlying internet was lost during automatic deep testing", e)
             }
             LogUtil.w(AppConfig.TAG, "HealthyConnect: automatic deep candidate failed for " + candidate.guid + ": " + e.message)
+        } catch (e: Exception) {
+            _automaticDeepTestState.update {
+                it.copy(failedCount = it.failedCount + 1, latestFailure = automaticDeepFailureLabel(e))
+            }
+            throw e
+        } finally {
+            activeDeepTests.remove(candidate.guid)
+            _automaticDeepTestState.update { it.copy(currentServers = activeDeepTests.values.toList()) }
         }
+    }
+
+    private fun automaticDeepFailureLabel(error: Throwable): String {
+        val chain = generateSequence(error) { it.cause }.take(8).toList()
+        val phase = chain.firstNotNullOfOrNull { cause ->
+            val message = cause.message.orEmpty()
+            val parsed = message.substringAfter("failed during ", "")
+            parsed.takeIf { it.isNotBlank() && it != message }?.substringBefore(' ')
+        }
+        val deepestName = chain.lastOrNull()?.javaClass?.simpleName?.takeIf { it.isNotBlank() }
+        return listOfNotNull(phase, deepestName).joinToString(" · ").ifBlank { error.javaClass.simpleName }
     }
 
     private suspend fun publishAutomaticVerifiedCandidate(
