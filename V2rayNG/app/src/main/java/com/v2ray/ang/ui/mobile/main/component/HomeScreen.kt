@@ -376,9 +376,9 @@ fun HomeScreen(
             state = healthyState,
             running = maintenanceRunning,
             palette = palette,
-            onMaintenanceClick = onMaintenanceClick
+            onMaintenanceClick = onMaintenanceClick,
+            deepTestState = automaticDeepTestState,
         )
-        AutomaticDeepTestCard(state = automaticDeepTestState)
 
         if (message != null) {
             Text(
@@ -898,6 +898,7 @@ private fun HealthyCard(
     running: Boolean,
     palette: HomePalette,
     onMaintenanceClick: () -> Unit,
+    deepTestState: AutomaticDeepTestState,
 ) {
     val failed = state.stage == HealthyStage.FAILED
     val progress = (state.poolCount.toFloat() / HealthyConnect.POOL_SIZE.toFloat()).coerceIn(0f, 1f)
@@ -955,19 +956,19 @@ private fun HealthyCard(
                 color = if (failed) MaterialTheme.colorScheme.error else palette.accent,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
             )
+            AutomaticDeepTestDetails(state = deepTestState)
         }
     }
 }
 
 @Composable
-private fun AutomaticDeepTestCard(state: AutomaticDeepTestState) {
+private fun AutomaticDeepTestDetails(state: AutomaticDeepTestState) {
     if (!state.running && !state.completed) return
 
-    HomeCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
             Text(
                 stringResource(R.string.healthy_auto_deep_title),
                 style = MaterialTheme.typography.titleMedium,
