@@ -634,4 +634,5 @@
     <string name="healthy_verified_discovery_no_candidates">کاندیدای قابل‌تستی در Healthy پیدا نشد. ابتدا Update را اجرا کنید.</string>
     <string name="healthy_verified_discovery_finished">دیپ تست سرورهای Healthy تمام شد.</string>
     <string name="healthy_verified_manual_no_candidates">هیچ کاندیدای واجد شرایطی در Verified نبود؛ فهرست قبلی بدون تغییر باقی ماند.</string>
+    <string name="healthy_verified_discovery_no_qualified">هیچ سروری در این دیپ تست قبول نشد؛ فهرست Verified خالی ماند.</string>
 </resources>
