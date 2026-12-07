@@ -54,6 +54,10 @@ internal object VerifiedDownloadRunPolicy {
     fun shouldAttemptCandidate(isCustom: Boolean, isComplex: Boolean): Boolean =
         !isCustom && !isComplex
 
+    /** Remaining attempts after re-testing the current Verified entries. */
+    fun automaticCandidateBudget(attemptedCount: Int): Int =
+        (AUTOMATIC_MAX_ATTEMPTS - attemptedCount.coerceAtLeast(0)).coerceAtLeast(0)
+
     /** Counts only qualified entries; a preserved active-but-unqualified profile is not a pool slot. */
     fun remainingPoolSlots(qualifiedCount: Int): Int =
         (VERIFIED_POOL_SIZE - qualifiedCount.coerceAtLeast(0)).coerceAtLeast(0)
