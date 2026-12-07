@@ -3,6 +3,7 @@ package com.v2ray.ang.healthy
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -53,6 +54,33 @@ class HealthyRankingTest {
         val result = HealthyRanking.top(entries, limit = HealthyConnect.POOL_SIZE)
         assertEquals(HealthyConnect.POOL_SIZE, result.size)
         assertEquals("g01", result.first().guid)
+    }
+
+    @Test
+    fun slowPositiveRttDoesNotCountAsProbeFailure() {
+        assertFalse(HealthyGuardPolicy.isProbeFailure(1L))
+        assertFalse(HealthyGuardPolicy.isProbeFailure(4_000L))
+        assertFalse(HealthyGuardPolicy.isProbeFailure(4_001L))
+        assertFalse(HealthyGuardPolicy.isProbeFailure(15_000L))
+        assertFalse(HealthyGuardPolicy.isProbeFailure(60_000L))
+    }
+
+    @Test
+    fun nonPositiveRttCountsAsProbeFailure() {
+        assertTrue(HealthyGuardPolicy.isProbeFailure(0L))
+        assertTrue(HealthyGuardPolicy.isProbeFailure(-1L))
+    }
+
+    @Test
+    fun oneFailedProbeDoesNotTriggerFailover() {
+        assertFalse(HealthyGuardPolicy.shouldSwitch(true, confirmedFailures = 1, requiredFailures = 2))
+    }
+
+    @Test
+    fun twoFailedProbesRequireValidatedUnderlyingInternet() {
+        assertTrue(HealthyGuardPolicy.shouldSwitch(true, confirmedFailures = 2, requiredFailures = 2))
+        assertFalse(HealthyGuardPolicy.shouldSwitch(false, confirmedFailures = 2, requiredFailures = 2))
+        assertFalse(HealthyGuardPolicy.shouldSwitch(null, confirmedFailures = 2, requiredFailures = 2))
     }
 
     @Test
