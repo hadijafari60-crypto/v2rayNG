@@ -81,6 +81,7 @@ import com.v2ray.ang.healthy.HealthyConnect
 import com.v2ray.ang.healthy.HealthyStage
 import com.v2ray.ang.healthy.HealthyState
 import com.v2ray.ang.healthy.VerifiedDownloadQualification
+import com.v2ray.ang.healthy.VerifiedDownloadState
 import com.v2ray.ang.healthy.VerifiedRankedServer
 import com.v2ray.ang.healthy.VerifiedRanking
 
