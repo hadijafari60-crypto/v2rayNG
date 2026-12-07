@@ -12,6 +12,7 @@ class HealthyGuardPolicyTest {
         assertFalse(HealthyGuardPolicy.isProbeFailure(4_000L))
         assertFalse(HealthyGuardPolicy.isProbeFailure(4_001L))
         assertFalse(HealthyGuardPolicy.isProbeFailure(15_000L))
+        assertFalse(HealthyGuardPolicy.isProbeFailure(60_000L))
     }
 
     @Test
