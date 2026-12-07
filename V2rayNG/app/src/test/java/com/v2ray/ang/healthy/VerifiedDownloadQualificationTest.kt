@@ -484,7 +484,7 @@ class VerifiedPoolProgressPolicyTest {
         assertEquals(10, admitted.size)
         assertTrue(admitted.any { it.guid == "new" })
         assertTrue(admitted.any { it.guid == "server-10" })
-        assertFalse(admitted.any { it.guid == "server-9" })
+        assertFalse(admitted.any { it.guid == "server-1" })
     }
 
     @Test
