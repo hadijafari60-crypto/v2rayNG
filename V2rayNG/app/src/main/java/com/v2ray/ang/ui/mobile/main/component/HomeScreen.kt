@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -340,6 +342,12 @@ fun HomeScreen(
                         textAlign = TextAlign.Center
                     )
                 }
+                if (automaticDeepTestState.running || downloadTestState.running) {
+                    DeepTestStatusBanner(
+                        automaticState = automaticDeepTestState,
+                        manualState = downloadTestState,
+                    )
+                }
             }
         }
 
@@ -419,7 +427,10 @@ fun HomeScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (topServers.isEmpty()) {
                         Text(
                             stringResource(R.string.healthy_verified_empty_picker),
@@ -893,6 +904,80 @@ private fun TrafficTile(
 }
 
 @Composable
+private fun DeepTestStatusBanner(
+    automaticState: AutomaticDeepTestState,
+    manualState: VerifiedDownloadState,
+) {
+    HomeCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (automaticState.running) {
+                Text(
+                    stringResource(R.string.healthy_auto_deep_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    stringResource(
+                        R.string.healthy_auto_deep_progress,
+                        automaticState.candidateCount,
+                        automaticState.testedCount,
+                        automaticState.qualifiedCount,
+                        automaticState.admittedCount,
+                        automaticState.failedCount,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (automaticState.currentServers.isNotEmpty()) {
+                    Text(
+                        stringResource(
+                            R.string.healthy_auto_deep_current,
+                            automaticState.currentServers.joinToString(),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.healthy_auto_deep_waiting),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = {
+                        (automaticState.testedCount.toFloat() /
+                            HealthyConnect.AUTOMATIC_DEEP_TEST_MAX_ATTEMPTS.toFloat()).coerceIn(0f, 1f)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(
+                    stringResource(
+                        R.string.healthy_verified_manual_progress,
+                        manualState.testedCount,
+                        manualState.totalCount,
+                        manualState.currentServer,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LinearProgressIndicator(
+                    progress = {
+                        if (manualState.totalCount > 0) {
+                            manualState.testedCount.toFloat() / manualState.totalCount.toFloat()
+                        } else 0f
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HealthyCard(
     state: HealthyState,
     running: Boolean,
@@ -956,7 +1041,7 @@ private fun HealthyCard(
                 color = if (failed) MaterialTheme.colorScheme.error else palette.accent,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
             )
-            AutomaticDeepTestDetails(state = deepTestState)
+            if (!deepTestState.running) AutomaticDeepTestDetails(state = deepTestState)
         }
     }
 }
