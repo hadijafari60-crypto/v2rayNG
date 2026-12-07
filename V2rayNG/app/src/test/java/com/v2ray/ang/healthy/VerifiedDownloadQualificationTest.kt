@@ -128,6 +128,14 @@ class VerifiedDownloadRunPolicyTest {
     }
 
     @Test
+    fun automaticCandidateBudgetIncludesExistingVerifiedAttempts() {
+        assertEquals(20, VerifiedDownloadRunPolicy.automaticCandidateBudget(0))
+        assertEquals(10, VerifiedDownloadRunPolicy.automaticCandidateBudget(10))
+        assertEquals(0, VerifiedDownloadRunPolicy.automaticCandidateBudget(20))
+        assertEquals(0, VerifiedDownloadRunPolicy.automaticCandidateBudget(25))
+    }
+
+    @Test
     fun remainingCapacityCountsOnlyQualifiedPoolEntries() {
         assertEquals(1, VerifiedDownloadRunPolicy.remainingPoolSlots(9))
         assertEquals(0, VerifiedDownloadRunPolicy.remainingPoolSlots(10))
