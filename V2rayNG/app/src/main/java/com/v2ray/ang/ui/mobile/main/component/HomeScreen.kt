@@ -388,7 +388,6 @@ fun HomeScreen(
             running = maintenanceRunning,
             palette = palette,
             onMaintenanceClick = onMaintenanceClick,
-            deepTestState = automaticDeepTestState,
         )
 
         if (message != null) {
@@ -987,7 +986,6 @@ private fun HealthyCard(
     running: Boolean,
     palette: HomePalette,
     onMaintenanceClick: () -> Unit,
-    deepTestState: AutomaticDeepTestState,
 ) {
     val failed = state.stage == HealthyStage.FAILED
     val progress = (state.poolCount.toFloat() / HealthyConnect.POOL_SIZE.toFloat()).coerceIn(0f, 1f)
@@ -1045,75 +1043,10 @@ private fun HealthyCard(
                 color = if (failed) MaterialTheme.colorScheme.error else palette.accent,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
             )
-            if (!deepTestState.running) AutomaticDeepTestDetails(state = deepTestState)
         }
     }
 }
 
-@Composable
-private fun AutomaticDeepTestDetails(state: AutomaticDeepTestState) {
-    if (!state.running && !state.completed) return
-
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-            Text(
-                stringResource(R.string.healthy_auto_deep_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                stringResource(
-                    R.string.healthy_auto_deep_progress,
-                    state.candidateCount,
-                    state.testedCount,
-                    state.qualifiedCount,
-                    state.admittedCount,
-                    state.failedCount,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (state.completed && state.candidateCount == 0) {
-                Text(
-                    stringResource(R.string.healthy_auto_deep_no_candidates),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else if (state.currentServers.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.healthy_auto_deep_current, state.currentServers.joinToString()),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            } else if (state.running) {
-                Text(
-                    stringResource(R.string.healthy_auto_deep_waiting),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            state.latestFailure?.let { failure ->
-                val reason = if (failure == "qualification") {
-                    stringResource(R.string.healthy_auto_deep_failure_qualification)
-                } else {
-                    failure.replace('_', ' ')
-                }
-                Text(
-                    stringResource(R.string.healthy_auto_deep_failure, reason),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            LinearProgressIndicator(
-                progress = {
-                    (state.testedCount.toFloat() /
-                        HealthyConnect.AUTOMATIC_DEEP_TEST_MAX_ATTEMPTS.toFloat()).coerceIn(0f, 1f)
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-    }
-}
 
 @Composable
 private fun ServerPickItem(
