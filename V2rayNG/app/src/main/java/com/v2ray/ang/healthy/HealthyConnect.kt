@@ -95,6 +95,9 @@ internal object HealthyGuardPolicy {
     fun shouldApplyProbeResult(probedServerGuid: String?, selectedServerGuid: String?): Boolean =
         !probedServerGuid.isNullOrBlank() && probedServerGuid == selectedServerGuid
 
+    /** A positive RTT proves the active server still responds, regardless of its latency. */
+    fun isProbeFailure(rttMillis: Long): Boolean = rttMillis <= 0L
+
     fun shouldResetFailureSequence(previousServerGuid: String?, currentServerGuid: String?): Boolean =
         previousServerGuid != currentServerGuid
 
@@ -232,7 +235,6 @@ object HealthyConnect {
     private const val GUARD_RETRY_MS = 20_000L
     private const val GUARD_AFTER_SWITCH_MS = 30_000L
     private const val PROBE_TIMEOUT_MS = 15_000L
-    private const val MAX_OK_DELAY_MS = 4_000L
     private const val CONFIRM_FAILURES = 2
     private const val BAD_SERVER_MS = 10 * 60_000L
 
@@ -963,7 +965,7 @@ object HealthyConnect {
                 continue
             }
             _state.update { it.copy(liveDelayMillis = if (rtt > 0L) rtt else 0L) }
-            if (rtt in 1..MAX_OK_DELAY_MS) {
+            if (!HealthyGuardPolicy.isProbeFailure(rtt)) {
                 failures = 0
                 failureServerGuid = null
                 lastNoBackupEventKey = null
