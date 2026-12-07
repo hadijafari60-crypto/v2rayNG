@@ -230,7 +230,8 @@ object HealthyConnect {
     private const val POOL_SYNC_INTERVAL_MS = 4_000L
 
     // Connection guard.
-    private const val GUARD_FIRST_DELAY_MS = 15_000L
+    // Let the VPN tunnel and routes settle before the first active-server probe.
+    private const val GUARD_FIRST_DELAY_MS = 60_000L
     private const val GUARD_INTERVAL_MS = 20_000L
     private const val GUARD_RETRY_MS = 20_000L
     private const val GUARD_AFTER_SWITCH_MS = 30_000L
