@@ -33,7 +33,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -47,7 +46,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -268,6 +271,7 @@ object HealthyConnect {
     private val _automaticDeepTestState = MutableStateFlow(AutomaticDeepTestState())
     val automaticDeepTestState: StateFlow<AutomaticDeepTestState> = _automaticDeepTestState.asStateFlow()
     private val verifiedDownloadActive = AtomicBoolean(false)
+    @Volatile private var automaticHealthyUpdateChannel: SendChannel<Unit>? = null
     private var verifiedDownloadJob: Job? = null
     private val healthyTestsDone = MutableStateFlow(true)
 
@@ -1211,81 +1215,100 @@ object HealthyConnect {
     }
 
     private suspend fun runMaintenance(healthy: List<String>, full: Boolean) {
-        // Bootstrap both pool groups before any network work. Verified must exist even when
-        // there is no underlying internet or every candidate fails its deep qualification.
         val groupsCreated = withContext(Dispatchers.IO) {
             val healthyCreated = ensureHealthyGroup()
             val verifiedCreated = ensureVerifiedGroup()
             healthyCreated || verifiedCreated
         }
-        if (groupsCreated) {
-            _refreshTick.update { it + 1 }
-        }
+        if (groupsCreated) _refreshTick.update { it + 1 }
+
         withContext(Dispatchers.IO) {
             healthy.forEach { guid ->
                 MmkvManager.decodeServerConfig(guid)?.let { profileCache[guid] = it }
             }
         }
 
-        var fullRun = full
-        coroutineScope {
-            val update = if (fullRun) async { updateSubscriptions() } else null
-            val healthyTest = async {
+        // Deep Test starts before RTT discovery finishes. Positive RTT callbacks wake the
+        // consumer, which syncs Healthy and adds newly discovered candidates without waiting
+        // for the whole batch. A conflated signal avoids queuing one event per server.
+        val healthyUpdates = Channel<Unit>(Channel.CONFLATED)
+        automaticHealthyUpdateChannel = healthyUpdates
+        try {
+            coroutineScope {
+                val verifiedRefresh = async {
+                    refreshVerifiedPool(
+                        reportAutomaticProgress = true,
+                        healthyUpdates = healthyUpdates,
+                    )
+                }
                 try {
-                    runBatch(healthy)
-                } finally {
-                    healthyTestsDone.value = true
-                }
-            }
-            val updateCompleted = update?.await() ?: true
-            if (fullRun) {
-                if (updateCompleted) {
-                    val removedDuplicates = withContext(Dispatchers.IO) { removeDuplicateSourceServers() }
-                    if (removedDuplicates > 0) {
-                        LogUtil.i(AppConfig.TAG, "HealthyConnect: removed $removedDuplicates duplicate source profiles")
+                    var fullRun = full
+                    coroutineScope {
+                        val update = if (fullRun) async { updateSubscriptions() } else null
+                        val healthyTest = async {
+                            try {
+                                runBatch(healthy)
+                            } finally {
+                                healthyTestsDone.value = true
+                            }
+                        }
+                        val updateCompleted = update?.await() ?: true
+                        if (fullRun) {
+                            if (updateCompleted) {
+                                val removedDuplicates = withContext(Dispatchers.IO) { removeDuplicateSourceServers() }
+                                if (removedDuplicates > 0) {
+                                    LogUtil.i(
+                                        AppConfig.TAG,
+                                        "HealthyConnect: removed $removedDuplicates duplicate source profiles",
+                                    )
+                                }
+                            }
+                            _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS) }
+                        }
+                        healthyTest.await()
                     }
+
+                    // A quick run found nothing working in the group: do the full run after all.
+                    if (!fullRun && healthy.isNotEmpty() &&
+                        results.value.none { (guid, delay) -> guid in healthy && delay > 0L }
+                    ) {
+                        fullRun = true
+                        _state.update { it.copy(stage = HealthyStage.UPDATING_SUBSCRIPTIONS) }
+                        val updateCompleted = updateSubscriptions()
+                        if (updateCompleted) {
+                            val removedDuplicates = withContext(Dispatchers.IO) { removeDuplicateSourceServers() }
+                            if (removedDuplicates > 0) {
+                                LogUtil.i(
+                                    AppConfig.TAG,
+                                    "HealthyConnect: removed $removedDuplicates duplicate source profiles",
+                                )
+                            }
+                        }
+                    }
+
+                    if (fullRun) {
+                        val candidates = withContext(Dispatchers.IO) { collectCandidates() }
+                        _state.update {
+                            it.copy(stage = HealthyStage.TESTING_SERVERS, totalCount = it.totalCount + candidates.size)
+                        }
+                        runBatch(candidates.map { it.guid })
+                    }
+                } finally {
+                    healthyUpdates.close()
                 }
-                _state.update { it.copy(stage = HealthyStage.TESTING_SERVERS) }
-            }
-            healthyTest.await()
-        }
 
-        // A quick run found nothing working in the group: do the full run after all.
-        if (!fullRun && healthy.isNotEmpty() &&
-            results.value.none { (guid, delay) -> guid in healthy && delay > 0L }
-        ) {
-            fullRun = true
-            _state.update { it.copy(stage = HealthyStage.UPDATING_SUBSCRIPTIONS) }
-            val updateCompleted = updateSubscriptions()
-            if (updateCompleted) {
-                val removedDuplicates = withContext(Dispatchers.IO) { removeDuplicateSourceServers() }
-                if (removedDuplicates > 0) {
-                    LogUtil.i(AppConfig.TAG, "HealthyConnect: removed $removedDuplicates duplicate source profiles")
+                val verifiedRefreshCompleted = verifiedRefresh.await()
+                if (!verifiedRefreshCompleted) {
+                    LogUtil.w(AppConfig.TAG, "HealthyConnect: automatic Verified refresh was skipped")
                 }
             }
-        }
-
-        if (fullRun) {
-            val candidates = withContext(Dispatchers.IO) { collectCandidates() }
-            _state.update {
-                it.copy(stage = HealthyStage.TESTING_SERVERS, totalCount = it.totalCount + candidates.size)
-            }
-            runBatch(candidates.map { it.guid })
-        }
-
-        // Persist the latest Healthy latency results before building the bounded Verified
-        // candidate list. Existing Verified entries are tested first inside the same 20-attempt run.
-        syncPool()
-        val verifiedRefreshCompleted = try {
-            refreshVerifiedPool(reportAutomaticProgress = true)
         } finally {
+            if (automaticHealthyUpdateChannel === healthyUpdates) automaticHealthyUpdateChannel = null
+            healthyUpdates.close()
             _automaticDeepTestState.update {
                 if (it.running) it.copy(running = false, completed = true, currentServers = emptyList())
                 else it
             }
-        }
-        if (!verifiedRefreshCompleted) {
-            LogUtil.w(AppConfig.TAG, "HealthyConnect: automatic Verified refresh was skipped")
         }
 
         val count = syncPool()
@@ -1477,7 +1500,10 @@ object HealthyConnect {
                 poolCount = maxOf(it.poolCount, positiveCount),
             )
         }
-        if (delayMillis > 0L) schedulePoolSync()
+        if (delayMillis > 0L) {
+            automaticHealthyUpdateChannel?.trySend(Unit)
+            schedulePoolSync()
+        }
     }
 
     private fun qualifiedVerifiedCount(): Int =
@@ -1534,12 +1560,31 @@ object HealthyConnect {
         )
     }
 
+    private data class VerifiedPoolEntry(
+        val candidate: VerifiedCandidate,
+        val result: VerifiedDownloadResult? = null,
+        val verifiedGuid: String = candidate.guid,
+    ) {
+        fun ranked() = result?.let {
+            VerifiedRankedServer(
+                guid = verifiedGuid,
+                averageSpeedMbps = it.speedMbps,
+                stability = it.stability,
+                ttfbMillis = it.averageTtfbMillis,
+                delayMillis = candidate.delayMillis,
+                testedAt = it.testedAt,
+            )
+        } ?: candidate.ranked(verifiedGuid)
+    }
+
     /**
-     * Re-tests the existing Verified pool before using the remaining attempt budget on Healthy
-     * candidates. Results stay staged until the entire bounded run can be safely published.
+     * Re-tests existing Verified entries first, publishing each completed result while preserving
+     * entries whose own retest has not completed. Healthy candidates are then consumed as RTT
+     * results arrive, with the same bounded attempt budget and two-worker limit.
      */
     private suspend fun refreshVerifiedPool(
         reportAutomaticProgress: Boolean = false,
+        healthyUpdates: ReceiveChannel<Unit>? = null,
     ): Boolean {
         if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
                 withContext(Dispatchers.IO) { hasUnderlyingInternet() },
@@ -1594,8 +1639,6 @@ object HealthyConnect {
                 )
             }
 
-            // Prefer the selected profile when duplicate identities exist, then use the same
-            // deterministic Verified ranking for the test order and final pool order.
             val uniqueCandidates = candidates.groupBy { it.profile.duplicateIdentity() }.values.map { group ->
                 group.firstOrNull { it.guid == selected } ?: run {
                     val firstRanked = VerifiedRanking.sort(group.map { it.ranked() }).first()
@@ -1611,26 +1654,36 @@ object HealthyConnect {
         val currentCandidates = currentSnapshot.first
         val excludedIdentities = currentSnapshot.second
         val poolWasFullAtStart = currentGuids.size >= VERIFIED_POOL_SIZE
-        val remainingAttempts = VerifiedDownloadRunPolicy.automaticCandidateBudget(currentCandidates.size)
-        val candidates = withContext(Dispatchers.IO) {
-            collectVerifiedCandidates(excludedIdentities).take(remainingAttempts)
+        val attemptedIdentities = HashSet<ProfileItem>()
+        val pendingExisting = LinkedHashMap<String, VerifiedPoolEntry>()
+        currentCandidates.forEach { candidate ->
+            pendingExisting[candidate.guid] = VerifiedPoolEntry(candidate)
         }
-        val totalCandidates = currentCandidates.size + candidates.size
+        val poolEntries = LinkedHashMap<String, VerifiedPoolEntry>()
+        val activeDeepTests = ConcurrentHashMap<String, String>()
+        val worker = VerifiedDownloadWorker(app)
+        var attemptedCount = 0
 
         if (reportAutomaticProgress) {
-            _automaticDeepTestState.update { it.copy(candidateCount = totalCandidates) }
+            _automaticDeepTestState.update { it.copy(candidateCount = currentCandidates.size) }
         }
         if (verifiedDownloadActive.get()) {
             _verifiedDownloadState.update {
-                it.copy(totalCount = totalCandidates, testedCount = 0, currentServer = "")
+                it.copy(totalCount = currentCandidates.size, testedCount = 0, currentServer = "")
             }
         }
 
-        if (totalCandidates == 0 && currentGuids.isEmpty()) return true
-
-        val worker = VerifiedDownloadWorker(app)
-        val qualified = ArrayList<QualifiedVerifiedCandidate>(VERIFIED_POOL_SIZE)
-        var attemptedCount = 0
+        suspend fun publishCurrentSnapshot() {
+            val available = LinkedHashMap<String, VerifiedPoolEntry>()
+            available.putAll(poolEntries)
+            available.putAll(pendingExisting)
+            val visible = VerifiedPoolProgressPolicy.visibleEntries(
+                qualified = poolEntries.values.map { it.ranked() },
+                pending = pendingExisting.values.map { it.ranked() },
+            )
+            val entries = visible.mapNotNull { available[it.guid] }
+            withContext(Dispatchers.IO) { publishVerifiedPool(entries) }
+        }
 
         suspend fun testCandidates(
             source: List<VerifiedCandidate>,
@@ -1638,17 +1691,35 @@ object HealthyConnect {
         ) {
             for (batch in source.chunked(VerifiedDownloadRunPolicy.AUTOMATIC_DEEP_TEST_CONCURRENCY)) {
                 if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
-                val serverNames = batch.map { it.profile.remarks.ifBlank { it.guid } }
+                if (!poolWasFullAtStart && !existingVerified && poolEntries.size >= VERIFIED_POOL_SIZE) return
+
+                attemptedCount += batch.size
+                batch.forEach { attemptedIdentities.add(it.profile.duplicateIdentity()) }
+                val serverNames = batch.associate { candidate ->
+                    candidate.guid to candidate.profile.remarks.ifBlank { candidate.guid }
+                }
+                activeDeepTests.putAll(serverNames)
                 if (reportAutomaticProgress) {
-                    _automaticDeepTestState.update { it.copy(currentServers = serverNames) }
+                    _automaticDeepTestState.update {
+                        it.copy(
+                            candidateCount = it.candidateCount + batch.size,
+                            currentServers = activeDeepTests.values.toList(),
+                        )
+                    }
                 }
                 if (verifiedDownloadActive.get()) {
-                    _verifiedDownloadState.update { it.copy(currentServer = serverNames.joinToString()) }
+                    _verifiedDownloadState.update {
+                        it.copy(
+                            totalCount = it.totalCount + batch.size,
+                            currentServer = activeDeepTests.values.joinToString(),
+                        )
+                    }
                 }
 
-                val outcomes = coroutineScope {
-                    batch.map { candidate ->
-                        async {
+                coroutineScope {
+                    val outcomes = Channel<Pair<VerifiedCandidate, VerifiedDownloadResult?>>(batch.size)
+                    val jobs = batch.map { candidate ->
+                        launch {
                             val result = try {
                                 worker.test(candidate.guid)
                             } catch (e: CancellationException) {
@@ -1674,93 +1745,125 @@ object HealthyConnect {
                                 }
                                 null
                             }
-                            candidate to result
+                            outcomes.send(candidate to result)
                         }
-                    }.map { it.await() }
-                }
+                    }
 
-                for ((candidate, result) in outcomes) {
-                    if (result == null) {
-                        if (reportAutomaticProgress) {
-                            _automaticDeepTestState.update {
+                    repeat(batch.size) {
+                        val (candidate, result) = outcomes.receive()
+                        activeDeepTests.remove(candidate.guid)
+
+                        if (result == null) {
+                            if (existingVerified) {
+                                pendingExisting.remove(candidate.guid)
+                                publishCurrentSnapshot()
+                            }
+                            if (reportAutomaticProgress) {
+                                _automaticDeepTestState.update {
+                                    it.copy(
+                                        failedCount = it.failedCount + 1,
+                                        testedCount = it.testedCount + 1,
+                                        currentServers = activeDeepTests.values.toList(),
+                                        latestFailure = it.latestFailure ?: "qualification",
+                                    )
+                                }
+                            }
+                        } else {
+                            if (reportAutomaticProgress) {
+                                _automaticDeepTestState.update {
+                                    it.copy(
+                                        qualifiedCount = it.qualifiedCount + 1,
+                                        testedCount = it.testedCount + 1,
+                                        currentServers = activeDeepTests.values.toList(),
+                                    )
+                                }
+                            }
+
+                            if (existingVerified) {
+                                pendingExisting.remove(candidate.guid)
+                                poolEntries[candidate.guid] = VerifiedPoolEntry(candidate, result)
+                                publishCurrentSnapshot()
+                                if (reportAutomaticProgress) {
+                                    _automaticDeepTestState.update { it.copy(admittedCount = it.admittedCount + 1) }
+                                }
+                            } else {
+                                val staged = VerifiedPoolEntry(
+                                    candidate = candidate,
+                                    result = result,
+                                    verifiedGuid = Utils.getUuid(),
+                                )
+                                val selectedGuid = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
+                                val next = if (!poolWasFullAtStart && poolEntries.size >= VERIFIED_POOL_SIZE) {
+                                    null
+                                } else {
+                                    VerifiedPoolProgressPolicy.admitCandidate(
+                                        current = poolEntries.values.map { it.ranked() },
+                                        candidate = staged.ranked(),
+                                        protectedGuid = selectedGuid,
+                                    )
+                                }
+                                if (next != null) {
+                                    val available = LinkedHashMap<String, VerifiedPoolEntry>()
+                                    available.putAll(poolEntries)
+                                    available[staged.verifiedGuid] = staged
+                                    poolEntries.clear()
+                                    next.forEach { ranked ->
+                                        available[ranked.guid]?.let { poolEntries[ranked.guid] = it }
+                                    }
+                                    publishCurrentSnapshot()
+                                    if (reportAutomaticProgress) {
+                                        _automaticDeepTestState.update { it.copy(admittedCount = it.admittedCount + 1) }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (verifiedDownloadActive.get()) {
+                            _verifiedDownloadState.update {
                                 it.copy(
-                                    failedCount = it.failedCount + 1,
-                                    latestFailure = it.latestFailure ?: "qualification",
+                                    testedCount = it.testedCount + 1,
+                                    currentServer = activeDeepTests.values.joinToString(),
                                 )
                             }
                         }
-                        continue
                     }
-
-                    if (reportAutomaticProgress) {
-                        _automaticDeepTestState.update { it.copy(qualifiedCount = it.qualifiedCount + 1) }
-                    }
-                    val staged = QualifiedVerifiedCandidate(
-                        candidate = candidate,
-                        result = result,
-                        verifiedGuid = if (existingVerified) candidate.guid else Utils.getUuid(),
-                    )
-                    var admitted = false
-                    if (existingVerified || qualified.size < VERIFIED_POOL_SIZE) {
-                        qualified += staged
-                        admitted = true
-                    } else {
-                        val protectedGuid = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
-                        val replacementGuid = VerifiedRanking.replacementTarget(
-                            entries = qualified.map { it.ranked() },
-                            candidate = staged.ranked(),
-                            protectedGuid = protectedGuid,
-                        )
-                        if (replacementGuid != null) {
-                            qualified.removeAll { it.verifiedGuid == replacementGuid }
-                            qualified += staged
-                            admitted = true
-                        }
-                    }
-                    if (admitted && reportAutomaticProgress) {
-                        _automaticDeepTestState.update { it.copy(admittedCount = it.admittedCount + 1) }
-                    }
+                    jobs.forEach { it.join() }
+                    outcomes.close()
                 }
 
-                attemptedCount += batch.size
-                if (reportAutomaticProgress) {
-                    _automaticDeepTestState.update {
-                        it.copy(testedCount = attemptedCount, currentServers = emptyList())
-                    }
-                }
-                if (verifiedDownloadActive.get()) {
-                    _verifiedDownloadState.update {
-                        it.copy(testedCount = attemptedCount, currentServer = "")
-                    }
-                }
-                if (!poolWasFullAtStart && qualified.size >= VERIFIED_POOL_SIZE) break
+                if (!poolWasFullAtStart && !existingVerified && poolEntries.size >= VERIFIED_POOL_SIZE) return
             }
         }
 
         testCandidates(currentCandidates, existingVerified = true)
-        if (poolWasFullAtStart || qualified.size < VERIFIED_POOL_SIZE) {
-            testCandidates(candidates, existingVerified = false)
-        }
 
-        if (reportAutomaticProgress && attemptedCount < totalCandidates) {
-            _automaticDeepTestState.update { it.copy(candidateCount = attemptedCount) }
-        }
-        if (verifiedDownloadActive.get() && attemptedCount < totalCandidates) {
-            _verifiedDownloadState.update { it.copy(totalCount = attemptedCount) }
-        }
-
-        val published = withContext(Dispatchers.IO) {
-            if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(hasUnderlyingInternet())) {
-                false
-            } else {
-                publishVerifiedPool(qualified)
-                true
+        suspend fun discoverAndTestHealthyCandidates() {
+            if (attemptedCount >= VerifiedDownloadRunPolicy.AUTOMATIC_MAX_ATTEMPTS) return
+            if (!poolWasFullAtStart && poolEntries.size >= VERIFIED_POOL_SIZE) return
+            syncPool()
+            val candidates = withContext(Dispatchers.IO) {
+                collectVerifiedCandidates(excludedIdentities + attemptedIdentities)
+                    .take(VerifiedDownloadRunPolicy.automaticCandidateBudget(attemptedCount))
             }
+            if (candidates.isNotEmpty()) testCandidates(candidates, existingVerified = false)
         }
-        if (!published) {
-            throw IllegalStateException(
-                "Underlying internet was lost before automatic Verified results could be published",
-            )
+
+        if (healthyUpdates == null) {
+            discoverAndTestHealthyCandidates()
+        } else {
+            discoverAndTestHealthyCandidates()
+            for (ignored in healthyUpdates) {
+                if (attemptedCount >= VerifiedDownloadRunPolicy.AUTOMATIC_MAX_ATTEMPTS) break
+                if (!poolWasFullAtStart && poolEntries.size >= VERIFIED_POOL_SIZE) break
+                discoverAndTestHealthyCandidates()
+            }
+            // The final signal may have been conflated with an earlier one. Sync and drain once
+            // after the producer closes so the last RTT successes cannot be missed.
+            discoverAndTestHealthyCandidates()
+        }
+
+        if (pendingExisting.isEmpty() && poolEntries.isEmpty() && currentGuids.isNotEmpty()) {
+            publishCurrentSnapshot()
         }
         return true
     }
@@ -1788,17 +1891,18 @@ object HealthyConnect {
     }
 
     /**
-     * Replaces the group index only after every result has been staged. If the selected profile
-     * fails, its payload and active selection are preserved outside the eligible Verified index.
+     * Publishes a consistent snapshot after each completed Deep Test. Untested prior entries are
+     * included with their previous metadata; a failed entry is omitted only after its own result.
      */
-    private fun publishVerifiedPool(qualified: List<QualifiedVerifiedCandidate>) {
-        val qualifiedByGuid = qualified.associateBy { it.verifiedGuid }
-        val orderedQualified = VerifiedRanking.sort(qualified.map { it.ranked() })
-            .mapNotNull { ranked -> qualifiedByGuid[ranked.guid] }
+    private fun publishVerifiedPool(entries: List<VerifiedPoolEntry>) {
+        val byGuid = entries.associateBy { it.verifiedGuid }
+        val ordered = VerifiedRanking.sort(entries.map { it.ranked() })
+            .mapNotNull { byGuid[it.guid] }
+            .take(VERIFIED_POOL_SIZE)
         val profiles = LinkedHashMap<String, ProfileItem>()
+        val newGuids = ArrayList<String>()
 
-        val newGuids = ArrayList<String>(orderedQualified.size)
-        orderedQualified.forEach { item ->
+        ordered.forEach { item ->
             val guid = item.verifiedGuid
             if (guid != item.candidate.guid) newGuids += guid
             profiles[guid] = item.candidate.profile.copy(
@@ -1806,14 +1910,16 @@ object HealthyConnect {
                 addedTime = if (guid == item.candidate.guid) item.candidate.profile.addedTime
                 else System.currentTimeMillis(),
             )
-            MmkvManager.encodeServerDownloadResult(
-                guid = guid,
-                speedMbps = item.result.speedMbps,
-                stability = item.result.stability,
-                ttfbMillis = item.result.averageTtfbMillis,
-                testedAt = item.result.testedAt,
-            )
-            MmkvManager.encodeServerTestDelayMillis(guid, item.candidate.delayMillis)
+            item.result?.let { result ->
+                MmkvManager.encodeServerDownloadResult(
+                    guid = guid,
+                    speedMbps = result.speedMbps,
+                    stability = result.stability,
+                    ttfbMillis = result.averageTtfbMillis,
+                    testedAt = result.testedAt,
+                )
+                MmkvManager.encodeServerTestDelayMillis(guid, item.candidate.delayMillis)
+            }
         }
 
         val current = MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
@@ -1822,7 +1928,6 @@ object HealthyConnect {
         try {
             if (profiles.isEmpty()) {
                 if (selected != null && selected in current) {
-                    // Keep the selected profile payload while removing it from the eligible pool.
                     MmkvManager.removeServers(current.filterNot { it == selected }, VERIFIED_GROUP_ID)
                     MmkvManager.encodeServerList(mutableListOf(), VERIFIED_GROUP_ID)
                 } else {
@@ -1838,10 +1943,11 @@ object HealthyConnect {
                 )
             }
         } catch (e: Exception) {
-            MmkvManager.removeServers(newGuids, VERIFIED_GROUP_ID)
+            // Do not roll back UUIDs that were admitted by an earlier incremental publication.
+            MmkvManager.removeServers(newGuids.filterNot { it in current }, VERIFIED_GROUP_ID)
             throw e
         }
-        val rankedGuids = orderedQualified.map { it.verifiedGuid }
+        val rankedGuids = ordered.map { it.verifiedGuid }
         if (MmkvManager.decodeServerList(VERIFIED_GROUP_ID) != rankedGuids) {
             MmkvManager.encodeServerList(rankedGuids.toMutableList(), VERIFIED_GROUP_ID)
         }

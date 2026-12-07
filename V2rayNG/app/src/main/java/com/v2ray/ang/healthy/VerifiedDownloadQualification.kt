@@ -71,3 +71,32 @@ internal object VerifiedDownloadRunPolicy {
     fun shouldPublishManualResults(candidateCount: Int, networkFailureCount: Int = 0): Boolean =
         candidateCount > 0 && networkFailureCount == 0
 }
+
+/**
+ * Pure incremental Verified-pool policy. Pending entries remain visible until their own retest
+ * completes; failed entries disappear by being omitted from both collections.
+ */
+internal object VerifiedPoolProgressPolicy {
+    fun visibleEntries(
+        qualified: List<VerifiedRankedServer>,
+        pending: List<VerifiedRankedServer>,
+    ): List<VerifiedRankedServer> =
+        VerifiedRanking.sort((qualified + pending).distinctBy { it.guid })
+            .take(VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE)
+
+    fun admitCandidate(
+        current: List<VerifiedRankedServer>,
+        candidate: VerifiedRankedServer,
+        protectedGuid: String?,
+    ): List<VerifiedRankedServer>? {
+        if (!candidate.isQualified) return null
+        if (current.none { it.guid == candidate.guid } &&
+            current.size < VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE
+        ) {
+            return VerifiedRanking.sort(current + candidate)
+        }
+        val replacementGuid = VerifiedRanking.replacementTarget(current, candidate, protectedGuid)
+            ?: return null
+        return VerifiedRanking.sort(current.filterNot { it.guid == replacementGuid } + candidate)
+    }
+}

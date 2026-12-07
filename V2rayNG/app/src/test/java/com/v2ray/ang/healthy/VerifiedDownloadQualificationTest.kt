@@ -417,3 +417,83 @@ class VerifiedDownloadEndpointPolicyTest {
         )
     }
 }
+
+
+class VerifiedPoolProgressPolicyTest {
+
+    private fun entry(
+        guid: String,
+        speed: Double,
+        stability: Double = 1.0,
+        ttfb: Long = 100L,
+        latency: Long = 100L,
+    ) = VerifiedRankedServer(
+        guid = guid,
+        averageSpeedMbps = speed,
+        stability = stability,
+        ttfbMillis = ttfb,
+        delayMillis = latency,
+        testedAt = 1L,
+    )
+
+    @Test
+    fun keepsUntestedEntriesVisibleWhenAnotherEntryCompletes() {
+        val passed = listOf(entry("passed", 8.0))
+        val pending = listOf(entry("pending-a", 7.0), entry("pending-b", 6.0))
+
+        val visible = VerifiedPoolProgressPolicy.visibleEntries(passed, pending)
+
+        assertEquals(setOf("passed", "pending-a", "pending-b"), visible.map { it.guid }.toSet())
+    }
+
+    @Test
+    fun removesOnlyEntriesOmittedAfterTheirOwnRetest() {
+        val previous = listOf(entry("failed", 6.0), entry("pending", 7.0))
+        val passed = listOf(entry("passed", 8.0))
+        val stillPending = previous.filterNot { it.guid == "failed" }
+
+        val visible = VerifiedPoolProgressPolicy.visibleEntries(passed, stillPending)
+
+        assertEquals(setOf("passed", "pending"), visible.map { it.guid }.toSet())
+        assertFalse(visible.any { it.guid == "failed" })
+    }
+
+    @Test
+    fun fillsAvailableSlotBeforeConsideringReplacement() {
+        val current = (1..9).map { entry("server-$it", 6.0 + it / 10.0) }
+        val candidate = entry("new", 5.0)
+
+        val next = VerifiedPoolProgressPolicy.admitCandidate(current, candidate, protectedGuid = null)
+
+        assertEquals(10, next?.size)
+        assertTrue(requireNotNull(next).any { it.guid == "new" })
+    }
+
+    @Test
+    fun replacesOnlyWeakestNonSelectedEntryWhenCandidateRanksHigher() {
+        val current = (1..10).map { entry("server-$it", 5.0 + it) }
+        val candidate = entry("new", 20.0)
+
+        val next = VerifiedPoolProgressPolicy.admitCandidate(
+            current = current,
+            candidate = candidate,
+            protectedGuid = "server-10",
+        )
+
+        val admitted = requireNotNull(next)
+        assertEquals(10, admitted.size)
+        assertTrue(admitted.any { it.guid == "new" })
+        assertTrue(admitted.any { it.guid == "server-10" })
+        assertFalse(admitted.any { it.guid == "server-9" })
+    }
+
+    @Test
+    fun rejectsCandidateThatDoesNotOutrankReplaceableEntry() {
+        val current = (1..10).map { entry("server-$it", 6.0 + it) }
+        val candidate = entry("new", 5.0)
+
+        assertNull(
+            VerifiedPoolProgressPolicy.admitCandidate(current, candidate, protectedGuid = "server-1"),
+        )
+    }
+}
