@@ -343,13 +343,14 @@ fun HomeScreen(
                         textAlign = TextAlign.Center
                     )
                 }
-                if (automaticDeepTestState.running || downloadTestState.running) {
-                    DeepTestStatusBanner(
-                        automaticState = automaticDeepTestState,
-                        manualState = downloadTestState,
-                    )
-                }
             }
+        }
+
+        if (automaticDeepTestState.running || downloadTestState.running) {
+            DeepTestStatusBanner(
+                automaticState = automaticDeepTestState,
+                manualState = downloadTestState,
+            )
         }
 
         ServerCard(
