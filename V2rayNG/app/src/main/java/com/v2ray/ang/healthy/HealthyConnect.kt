@@ -465,6 +465,12 @@ object HealthyConnect {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: java.io.IOException) {
+                        if (e is VerifiedDownloadFailure && e.isInfrastructureFailure) {
+                            throw IllegalStateException(
+                                "Temporary core failed during the manual Verified test",
+                                e,
+                            )
+                        }
                         if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
                                 withContext(Dispatchers.IO) { hasUnderlyingInternet() },
                             )
