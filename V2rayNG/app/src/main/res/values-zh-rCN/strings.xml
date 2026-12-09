@@ -200,9 +200,9 @@
 
     <string name="subscription_updater_job_tips">任务将在后台运行，在通知中会显示进度信息</string>
     <string name="title_pref_auto_test_after_update_subscription">更新订阅后自动测试</string>
-    <string name="summary_pref_auto_test_after_update_subscription">自动测试需要比较长的时间，开启后任务将在后台运行；不开启则在当前页面运行</string>
+    <string name="summary_pref_auto_test_after_update_subscription">自动测试需要比较长的时间</string>
     <string name="title_pref_auto_remove_invalid_after_test">测试后自动删除无效配置</string>
-    <string name="summary_pref_auto_remove_invalid_after_test">测试结果可能不准确且已删除的配置无法恢复</string>
+    <string name="summary_pref_auto_remove_invalid_after_test">删除的配置无法恢复</string>
     <string name="title_pref_auto_sort_after_test">测试后自动排序</string>
     <string name="summary_pref_auto_sort_after_test">测试结果可能不准确</string>
 
@@ -352,6 +352,9 @@
     <string name="title_del_invalid_config">删除无效配置</string>
     <string name="title_export_all">将配置导出至剪贴板</string>
     <string name="title_sub_setting">订阅分组</string>
+    <string name="action_add_subscription">添加订阅</string>
+    <string name="action_share">分享</string>
+    <string name="action_update_subscriptions">更新订阅</string>
     <string name="sub_setting_remarks">备注</string>
     <string name="sub_setting_url">URL（可选）</string>
     <string name="sub_setting_user_agent" translatable="false">User Agent</string>
@@ -367,6 +370,7 @@
     <string name="sub_setting_exit_proxy_tip">所选代理会添加到该订阅中每个配置的后面，作为该配置代理链的出口节点。</string>
     <string name="toast_invalid_update_interval">更新间隔无效，最小值为 15 分钟。</string>
     <string name="title_sub_update">更新订阅</string>
+    <string name="title_sub_update_more">更新订阅（更多）</string>
     <string name="title_ping_all_server">测试 TCP 延迟（TCPing）</string>
     <string name="title_real_ping_all_server">测试真连接延迟</string>
     <string name="title_user_asset_setting">资源文件</string>
@@ -554,6 +558,7 @@
     <string name="acc_stop">停止服务</string>
     <string name="acc_back">返回</string>
     <string name="acc_search">搜索</string>
+    <string name="acc_invalid_field_value">值无效</string>
     <string name="acc_add">添加配置</string>
     <string name="acc_more">更多选项</string>
     <string name="acc_selected_server">Selected</string>
@@ -591,48 +596,6 @@
     <string name="action_more">更多</string>
     <string name="action_clear">清除</string>
     <string name="connection_connected_tv">已连接</string>
-    <string name="healthy_verified_manual_test_button">手动深度测速（最多约 10 MiB）</string>
-    <string name="healthy_verified_manual_test_details">按延迟从低到高依次测试最多 10 台 Verified 服务器，达到 5 台通过后立即停止。每台服务器下载两次，每次最多 512 KiB（总 payload 最多约 10 MiB）。如果通过数量不足 5 台，应用可能另行在后台测试最多 20 台 Healthy 候选服务器（额外 payload 最多约 20 MiB），网络协议开销另计。</string>
-    <string name="healthy_verified_empty_picker">目前没有通过深度测试的 Verified 服务器。请先连接以构建 Healthy 池并完成候选服务器资格测试。</string>
-    <string name="healthy_verified_wait_for_idle">请等待连接选择或维护操作完成。</string>
-    <string name="healthy_verified_manual_finished_refill">手动测试通过了 %1$d 台服务器；即将启动后台补充。</string>
-    <string name="healthy_verified_manual_finished">手动测试通过了 %1$d 台服务器。</string>
-    <string name="healthy_verified_manual_cancelled">手动深度测试已取消；已保留之前的 Verified 池。</string>
-    <string name="healthy_verified_manual_failed">手动深度测试失败；已保留之前的 Verified 池。</string>
-    <string name="healthy_verified_refill_finished">后台 Verified 补充已完成。</string>
-    <string name="healthy_verified_refill_cancelled">后台 Verified 补充已取消；已保留当前 Verified 池。</string>
-    <string name="healthy_verified_refill_failed">后台 Verified 补充失败；已保留当前 Verified 池。</string>
-    <string name="healthy_guard_using_backup">五台主要 Verified 服务器均不可用。已切换到备用服务器：%1$s。</string>
-    <string name="healthy_guard_no_backup">五台主要 Verified 服务器均不可用，且没有可用的 Verified 备用服务器。</string>
-    <string name="healthy_server_picker_title">选择服务器</string>
-    <string name="healthy_verified_manual_progress">正在测试 %1$d/%2$d：%3$s</string>
-    <string name="healthy_verified_manual_confirm_title">要运行手动深度测速吗？</string>
-    <string name="healthy_verified_manual_start">开始测试</string>
-    <string name="healthy_verified_manual_not_now">暂不</string>
-    <string name="healthy_compare_completed">Comparison complete.</string>
-    <string name="healthy_compare_title">Single vs Parallel results</string>
-    <string name="healthy_compare_single">Single: %1$.2f Mbps (%2$d ms)</string>
-    <string name="healthy_compare_parallel">Parallel: %1$.2f Mbps (%2$d ms)</string>
-    <string name="healthy_compare_single_wins">Single connection</string>
-    <string name="healthy_compare_parallel_wins">Parallel connections</string>
-    <string name="healthy_compare_tie">Tie</string>
-    <string name="healthy_compare_winner">Faster: %1$s</string>
-    <string name="healthy_compare_difference">Speed difference: %1$.2f Mbps</string>
-    <string name="healthy_auto_deep_title">Automatic Deep Test</string>
-    <string name="healthy_auto_deep_progress">Found %1$d candidates · tested %2$d · qualified %3$d · added %4$d · failed %5$d</string>
-    <string name="healthy_auto_deep_current">Currently testing: %1$s</string>
-    <string name="healthy_auto_deep_waiting">Waiting for eligible candidates…</string>
-    <string name="healthy_auto_deep_failure">Latest failure: %1$s</string>
-    <string name="healthy_auto_deep_failure_qualification">Below speed/stability requirements</string>
-    <string name="healthy_auto_deep_no_candidates">No eligible candidates were discovered in this run.</string>
-    <string name="healthy_verified_discovery_button">Deep Test Healthy</string>
-    <string name="healthy_verified_discovery_confirm_title">Run Deep Test on Healthy candidates?</string>
-    <string name="healthy_verified_discovery_details">Tests up to 20 Healthy candidates. Each candidate uses two bounded downloads of up to 512 KiB each (about 20 MiB payload total, plus network overhead). Only candidates that pass qualification are added to Verified.</string>
-    <string name="healthy_verified_discovery_start">Start Deep Test</string>
-    <string name="healthy_verified_discovery_no_candidates">No eligible Healthy candidates were found. Run Update first.</string>
-    <string name="healthy_verified_discovery_finished">Healthy Deep Test finished.</string>
-    <string name="healthy_verified_manual_no_candidates">No eligible Verified candidates were available. The existing Verified pool was left unchanged.</string>
-    <string name="healthy_verified_discovery_no_qualified">No server passed this Deep Test; Verified remains empty.</string>
     <string name="healthy_home_title">Healthy 管理器</string>
     <string name="healthy_home_button">主页</string>
     <string name="healthy_home_servers">服务器</string>

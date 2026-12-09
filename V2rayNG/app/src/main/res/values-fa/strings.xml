@@ -200,9 +200,9 @@
 
     <string name="subscription_updater_job_tips">این کار در پس‌زمینه اجرا می‌شود و پیشرفت آن در اعلان نمایش داده خواهد شد.</string>
     <string name="title_pref_auto_test_after_update_subscription">آزمایش خودکار پس از به‌روزرسانی اشتراک</string>
-    <string name="summary_pref_auto_test_after_update_subscription">آزمایش خودکار زمان زیادی می‌برد. در صورت فعال بودن، این کار در پس‌زمینه اجرا می‌شود؛ در غیر این صورت در صفحهٔ فعلی اجرا خواهد شد.</string>
+    <string name="summary_pref_auto_test_after_update_subscription">آزمایش خودکار زمان زیادی می‌برد.</string>
     <string name="title_pref_auto_remove_invalid_after_test">حذف خودکار کانفیگ‌های نامعتبر بعد از پینگ</string>
-    <string name="summary_pref_auto_remove_invalid_after_test">نتایج پینگ ممکن است همیشه دقیق نباشند؛ کانفیگ‌های حذف‌شده قابل بازیابی نیستند.</string>
+    <string name="summary_pref_auto_remove_invalid_after_test">کانفیگ‌های حذف‌شده قابل بازیابی نیستند.</string>
     <string name="title_pref_auto_sort_after_test">مرتب‌سازی خودکار بعد از پینگ گرفتن</string>
     <string name="summary_pref_auto_sort_after_test">نتایج آزمایش ممکن است کاملاً دقیق نباشند.</string>
 
@@ -352,6 +352,9 @@
     <string name="title_del_invalid_config">حذف کانفیگ های نامعتبر گروه فعلی (ابتدا آزمایش کنید)</string>
     <string name="title_export_all">صادر کردن کانفیگ‌ها به کلیپ‌بورد</string>
     <string name="title_sub_setting">اشتراک‌ها</string>
+    <string name="action_add_subscription">افزودن اشتراک</string>
+    <string name="action_share">اشتراک‌گذاری</string>
+    <string name="action_update_subscriptions">به‌روزرسانی اشتراک‌ها</string>
     <string name="sub_setting_remarks">ملاحظات</string>
     <string name="sub_setting_url">URL اختیاری</string>
     <string name="sub_setting_user_agent" translatable="false">User Agent</string>
@@ -367,6 +370,7 @@
     <string name="sub_setting_exit_proxy_tip">پروکسی انتخاب‌شده پس از هر پروفایل این اشتراک، به‌عنوان حلقهٔ خروجی زنجیرهٔ پروکسی آن پروفایل اضافه می‌شود.</string>
     <string name="toast_invalid_update_interval">بازه بروزرسانی نامعتبر است. حداقل مقدار 15 دقیقه است.</string>
     <string name="title_sub_update">به‌روزرسانی گروه فعلی اشتراک</string>
+    <string name="title_sub_update_more">به‌روزرسانی گروه فعلی اشتراک (بیشتر)</string>
     <string name="title_ping_all_server">آزمایش تأخیر TCP (TCPing)</string>
     <string name="title_real_ping_all_server">آزمایش تأخیر واقعی</string>
     <string name="title_user_asset_setting">فایل های منبع جغرافیایی</string>
@@ -556,6 +560,7 @@
     <string name="acc_stop">توقف سرویس</string>
     <string name="acc_back">بازگشت</string>
     <string name="acc_search">جستجو</string>
+    <string name="acc_invalid_field_value">مقدار نامعتبر</string>
     <string name="acc_add">افزودن کانفیگ</string>
     <string name="acc_more">گزینه‌های بیشتر</string>
     <string name="acc_selected_server">انتخاب شده</string>
@@ -593,48 +598,6 @@
     <string name="action_more">بیشتر</string>
     <string name="action_clear">پاک کردن</string>
     <string name="connection_connected_tv">متصل است</string>
-    <string name="healthy_verified_manual_test_button">آزمایش عمیق دستی سرعت (حداکثر ۱۰ MiB)</string>
-    <string name="healthy_verified_manual_test_details">حداکثر ۱۰ سرور Verified به ترتیب کمترین تأخیر آزمایش می‌شوند و به‌محض قبولی ۵ سرور، آزمایش متوقف می‌شود. از هر سرور دو بار و هر بار حداکثر ۵۱۲ KiB دانلود می‌شود (در مجموع حداکثر حدود ۱۰ MiB داده). اگر کمتر از ۵ سرور قبول شوند، ممکن است یک فرایند جداگانه در پس‌زمینه حداکثر ۲۰ کاندیدای Healthy را آزمایش کند (حداکثر حدود ۲۰ MiB دادهٔ اضافی)، بدون احتساب سربار شبکه.</string>
-    <string name="healthy_verified_empty_picker">هنوز هیچ سرور Verified آزمون عمیق را با موفقیت نگذرانده است. برای ساخت مخزن Healthy و ارزیابی کاندیداها، ابتدا متصل شوید.</string>
-    <string name="healthy_verified_wait_for_idle">لطفاً صبر کنید تا انتخاب اتصال یا عملیات نگهداری پایان یابد.</string>
-    <string name="healthy_verified_manual_finished_refill">آزمایش دستی %1$d سرور را تأیید کرد؛ تکمیل پس‌زمینه آغاز می‌شود.</string>
-    <string name="healthy_verified_manual_finished">آزمایش دستی %1$d سرور را تأیید کرد.</string>
-    <string name="healthy_verified_manual_cancelled">آزمایش عمیق دستی لغو شد؛ مخزن قبلی Verified حفظ شد.</string>
-    <string name="healthy_verified_manual_failed">آزمایش عمیق دستی ناموفق بود؛ مخزن قبلی Verified حفظ شد.</string>
-    <string name="healthy_verified_refill_finished">تکمیل پس‌زمینهٔ Verified پایان یافت.</string>
-    <string name="healthy_verified_refill_cancelled">تکمیل پس‌زمینهٔ Verified لغو شد؛ مخزن فعلی Verified حفظ شد.</string>
-    <string name="healthy_verified_refill_failed">تکمیل پس‌زمینهٔ Verified ناموفق بود؛ مخزن فعلی Verified حفظ شد.</string>
-    <string name="healthy_guard_using_backup">هر پنج سرور اصلی Verified از دسترس خارج شدند. به سرور پشتیبان منتقل شد: %1$s.</string>
-    <string name="healthy_guard_no_backup">هر پنج سرور اصلی Verified از دسترس خارج شدند و هیچ سرور پشتیبان سالمی در Verified موجود نیست.</string>
-    <string name="healthy_server_picker_title">انتخاب سرور</string>
-    <string name="healthy_verified_manual_progress">در حال آزمایش %1$d/%2$d: %3$s</string>
-    <string name="healthy_verified_manual_confirm_title">آزمایش عمیق دستی سرعت اجرا شود؟</string>
-    <string name="healthy_verified_manual_start">شروع آزمایش</string>
-    <string name="healthy_verified_manual_not_now">فعلاً نه</string>
-    <string name="healthy_compare_completed">مقایسه کامل شد.</string>
-    <string name="healthy_compare_title">نتیجه مقایسه تک‌اتصالی و موازی</string>
-    <string name="healthy_compare_single">تک‌اتصالی: %1$.2f مگابیت‌برثانیه (%2$d میلی‌ثانیه)</string>
-    <string name="healthy_compare_parallel">موازی: %1$.2f مگابیت‌برثانیه (%2$d میلی‌ثانیه)</string>
-    <string name="healthy_compare_single_wins">اتصال تکی</string>
-    <string name="healthy_compare_parallel_wins">اتصال‌های موازی</string>
-    <string name="healthy_compare_tie">برابر</string>
-    <string name="healthy_compare_winner">روش سریع‌تر: %1$s</string>
-    <string name="healthy_compare_difference">اختلاف سرعت: %1$.2f مگابیت‌برثانیه</string>
-    <string name="healthy_auto_deep_title">تست عمیق خودکار</string>
-    <string name="healthy_auto_deep_progress">%1$d کاندیدا پیدا شد · تست‌شده: %2$d · واجد شرایط: %3$d · اضافه‌شده: %4$d · ناموفق: %5$d</string>
-    <string name="healthy_auto_deep_current">در حال تست: %1$s</string>
-    <string name="healthy_auto_deep_waiting">در انتظار پیدا شدن کاندیداهای قابل‌تست…</string>
-    <string name="healthy_auto_deep_failure">آخرین خطا: %1$s</string>
-    <string name="healthy_auto_deep_failure_qualification">سرعت یا پایداری کمتر از حد مجاز</string>
-    <string name="healthy_auto_deep_no_candidates">در این اجرا کاندیدای قابل‌تستی پیدا نشد.</string>
-    <string name="healthy_verified_discovery_button">دیپ تست سرورهای Healthy</string>
-    <string name="healthy_verified_discovery_confirm_title">دیپ تست سرورهای Healthy اجرا شود؟</string>
-    <string name="healthy_verified_discovery_details">حداکثر ۲۰ کاندیدای Healthy بررسی می‌شوند. برای هر کاندیدا دو دانلود محدود تا سقف ۵۱۲ کیلوبایت انجام می‌شود (در مجموع حدود ۲۰ مگابایت داده، به‌علاوه سربار شبکه). فقط سرورهای واجد شرایط وارد Verified می‌شوند.</string>
-    <string name="healthy_verified_discovery_start">شروع دیپ تست</string>
-    <string name="healthy_verified_discovery_no_candidates">کاندیدای قابل‌تستی در Healthy پیدا نشد. ابتدا Update را اجرا کنید.</string>
-    <string name="healthy_verified_discovery_finished">دیپ تست سرورهای Healthy تمام شد.</string>
-    <string name="healthy_verified_manual_no_candidates">هیچ کاندیدای واجد شرایطی در Verified نبود؛ فهرست قبلی بدون تغییر باقی ماند.</string>
-    <string name="healthy_verified_discovery_no_qualified">هیچ سروری در این دیپ تست قبول نشد؛ فهرست Verified خالی ماند.</string>
     <string name="healthy_home_title">مدیر Healthy</string>
     <string name="healthy_home_button">خانه</string>
     <string name="healthy_home_servers">سرورها</string>

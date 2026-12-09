@@ -200,9 +200,9 @@
 
     <string name="subscription_updater_job_tips">Tapşırıq arxa fonda icra olunacaq və gedişat məlumatı bildirişdə göstəriləcək.</string>
     <string name="title_pref_auto_test_after_update_subscription">Abunəlik yeniləndikdən sonra avtomatik sınaqdan keçir</string>
-    <string name="summary_pref_auto_test_after_update_subscription">Avtomatlaşdırılmış sınaq uzun çəkir. Aktivləşdirilərsə, tapşırıq arxa fonda işləyəcək; əks halda, cari səhifədə icra olunacaq.</string>
+    <string name="summary_pref_auto_test_after_update_subscription">Avtomatlaşdırılmış sınaq uzun çəkir.</string>
     <string name="title_pref_auto_remove_invalid_after_test">Sınaqdan sonra yararsız konfiqurasiyaları avtomatik sil</string>
-    <string name="summary_pref_auto_remove_invalid_after_test">Sınaq nəticələri dəqiq olmaya bilər; silinmiş konfiqurasiyanı bərpa etmək mümkün deyil.</string>
+    <string name="summary_pref_auto_remove_invalid_after_test">Silinmiş konfiqurasiyanı bərpa etmək mümkün deyil.</string>
     <string name="title_pref_auto_sort_after_test">Sınaqdan sonra avtomatik çeşidlə</string>
     <string name="summary_pref_auto_sort_after_test">Sınaq nəticələri dəqiq olmaya bilər;</string>
 
@@ -353,6 +353,9 @@
     <string name="title_del_invalid_config">Yararsız konfiqurasiyaları sil</string>
     <string name="title_export_all">Konfiqurasiyaları mübadilə buferinə ixrac et</string>
     <string name="title_sub_setting">Abunəliklər</string>
+    <string name="action_add_subscription">Abunəlik əlavə et</string>
+    <string name="action_share">Paylaş</string>
+    <string name="action_update_subscriptions">Abunəlikləri yenilə</string>
     <string name="sub_setting_remarks">Qeydlər</string>
     <string name="sub_setting_url">İstəyə bağlı URL</string>
     <string name="sub_setting_user_agent" translatable="false">User Agent</string>
@@ -368,6 +371,7 @@
     <string name="sub_setting_exit_proxy_tip">Seçilmiş proksi, bu abunəlikdəki hər bir profilin sonuna həmin profil üçün proksi zəncirindəki çıxış keçidi olaraq əlavə edilir.</string>
     <string name="toast_invalid_update_interval">Yanlış yenilənmə intervalı. Minimum 15 dəqiqədir.</string>
     <string name="title_sub_update">Abunəliyi yenilə</string>
+    <string name="title_sub_update_more">Abunəliyi yenilə (Daha çox)</string>
     <string name="title_ping_all_server">TCP gecikmələrini sınaqdan keçir (TCPing)</string>
     <string name="title_real_ping_all_server">Real gecikmələri sınaqdan keçir</string>
     <string name="title_user_asset_setting">Resurs faylları</string>
@@ -557,6 +561,7 @@
     <string name="acc_stop">Xidməti dayandır</string>
     <string name="acc_back">Geri</string>
     <string name="acc_search">Axtar</string>
+    <string name="acc_invalid_field_value">Yanlış dəyər</string>
     <string name="acc_add">Konfiqurasiya əlavə et</string>
     <string name="acc_more">Əlavə seçimlər</string>
     <string name="acc_selected_server">Seçildi</string>
@@ -595,48 +600,6 @@
     <string name="action_more">Daha çox</string>
     <string name="action_clear">Təmizlə</string>
     <string name="connection_connected_tv">Qoşuldu</string>
-    <string name="healthy_verified_manual_test_button">Əl ilə dərin sürət testi (10 MiB-dək)</string>
-    <string name="healthy_verified_manual_test_details">Gecikmə sırası ilə ən çox 10 Verified server yoxlanılır və 5 server uğur qazanan kimi test dayandırılır. Hər server üçün hər biri maksimum 512 KiB olan iki yükləmə edilir (ümumilikdə təxminən 10 MiB-dək payload). 5-dən az server uğur qazansa, ayrıca fon doldurma prosesi əlavə olaraq ən çox 20 Healthy namizədini yoxlaya bilər (20 MiB-dək əlavə payload); şəbəkə xərcləri daxil deyil.</string>
-    <string name="healthy_verified_empty_picker">Hələ dərin testdən keçmiş Verified server yoxdur. Healthy hovuzunu yaratmaq və namizədləri yoxlamaq üçün qoşulun.</string>
-    <string name="healthy_verified_wait_for_idle">Bağlantı seçimi və ya texniki xidmət bitənədək gözləyin.</string>
-    <string name="healthy_verified_manual_finished_refill">Əl ilə test %1$d serveri təsdiqlədi; fon doldurması başlayacaq.</string>
-    <string name="healthy_verified_manual_finished">Əl ilə test %1$d serveri təsdiqlədi.</string>
-    <string name="healthy_verified_manual_cancelled">Əl ilə dərin test ləğv edildi; əvvəlki Verified hovuzu saxlanıldı.</string>
-    <string name="healthy_verified_manual_failed">Əl ilə dərin test uğursuz oldu; əvvəlki Verified hovuzu saxlanıldı.</string>
-    <string name="healthy_verified_refill_finished">Fon Verified doldurması tamamlandı.</string>
-    <string name="healthy_verified_refill_cancelled">Fon Verified doldurması ləğv edildi; cari Verified hovuzu saxlanıldı.</string>
-    <string name="healthy_verified_refill_failed">Fon Verified doldurması uğursuz oldu; cari Verified hovuzu saxlanıldı.</string>
-    <string name="healthy_guard_using_backup">Əsas beş Verified serverin hamısı uğursuz oldu. Ehtiyat serverə keçildi: %1$s.</string>
-    <string name="healthy_guard_no_backup">Əsas beş Verified serverin hamısı uğursuz oldu və sağlam Verified ehtiyat serveri yoxdur.</string>
-    <string name="healthy_server_picker_title">Server seçin</string>
-    <string name="healthy_verified_manual_progress">Yoxlanılır %1$d/%2$d: %3$s</string>
-    <string name="healthy_verified_manual_confirm_title">Əl ilə dərin sürət testi başlasın?</string>
-    <string name="healthy_verified_manual_start">Testə başla</string>
-    <string name="healthy_verified_manual_not_now">İndi yox</string>
-    <string name="healthy_compare_completed">Comparison complete.</string>
-    <string name="healthy_compare_title">Single vs Parallel results</string>
-    <string name="healthy_compare_single">Single: %1$.2f Mbps (%2$d ms)</string>
-    <string name="healthy_compare_parallel">Parallel: %1$.2f Mbps (%2$d ms)</string>
-    <string name="healthy_compare_single_wins">Single connection</string>
-    <string name="healthy_compare_parallel_wins">Parallel connections</string>
-    <string name="healthy_compare_tie">Tie</string>
-    <string name="healthy_compare_winner">Faster: %1$s</string>
-    <string name="healthy_compare_difference">Speed difference: %1$.2f Mbps</string>
-    <string name="healthy_auto_deep_title">Automatic Deep Test</string>
-    <string name="healthy_auto_deep_progress">Found %1$d candidates · tested %2$d · qualified %3$d · added %4$d · failed %5$d</string>
-    <string name="healthy_auto_deep_current">Currently testing: %1$s</string>
-    <string name="healthy_auto_deep_waiting">Waiting for eligible candidates…</string>
-    <string name="healthy_auto_deep_failure">Latest failure: %1$s</string>
-    <string name="healthy_auto_deep_failure_qualification">Below speed/stability requirements</string>
-    <string name="healthy_auto_deep_no_candidates">No eligible candidates were discovered in this run.</string>
-    <string name="healthy_verified_discovery_button">Deep Test Healthy</string>
-    <string name="healthy_verified_discovery_confirm_title">Run Deep Test on Healthy candidates?</string>
-    <string name="healthy_verified_discovery_details">Tests up to 20 Healthy candidates. Each candidate uses two bounded downloads of up to 512 KiB each (about 20 MiB payload total, plus network overhead). Only candidates that pass qualification are added to Verified.</string>
-    <string name="healthy_verified_discovery_start">Start Deep Test</string>
-    <string name="healthy_verified_discovery_no_candidates">No eligible Healthy candidates were found. Run Update first.</string>
-    <string name="healthy_verified_discovery_finished">Healthy Deep Test finished.</string>
-    <string name="healthy_verified_manual_no_candidates">No eligible Verified candidates were available. The existing Verified pool was left unchanged.</string>
-    <string name="healthy_verified_discovery_no_qualified">No server passed this Deep Test; Verified remains empty.</string>
     <string name="healthy_home_title">Healthy meneceri</string>
     <string name="healthy_home_button">ANA SƏHİFƏ</string>
     <string name="healthy_home_servers">Serverlər</string>
