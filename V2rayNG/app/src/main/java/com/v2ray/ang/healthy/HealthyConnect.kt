@@ -207,7 +207,6 @@ object HealthyConnect {
     private const val VERIFIED_POOL_SIZE = VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE
     private const val VERIFIED_DOWNLOAD_CANDIDATE_LIMIT = VerifiedDownloadRunPolicy.MANUAL_MAX_ATTEMPTS
     /** Daemon -> UI traffic snapshot. Chosen to stay clear of the upstream MSG_* values. */
-    const val AppConfig.MSG_TRAFFIC_STATS_UPDATE = 9
 
     const val ERROR_NO_SERVER = "NO_SERVER"
     const val ERROR_NO_HEALTHY = "NO_HEALTHY_SERVERS"
