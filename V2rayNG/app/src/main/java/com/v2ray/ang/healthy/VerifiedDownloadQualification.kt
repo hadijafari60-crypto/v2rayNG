@@ -68,28 +68,25 @@ internal object VerifiedDownloadRunPolicy {
     fun shouldStopManual(acceptedCount: Int, attemptedCount: Int): Boolean =
         acceptedCount >= MANUAL_SUCCESS_TARGET || attemptedCount >= MANUAL_MAX_ATTEMPTS
 
-    fun shouldPublishManualResults(candidateCount: Int, networkFailureCount: Int = 0): Boolean =
-        candidateCount > 0 && networkFailureCount == 0
+    fun shouldPublishManualResults(candidateCount: Int): Boolean = candidateCount > 0
 }
 
 /**
  * Admission and publication rules for a staged Verified-pool refresh.
  *
  * Results stay private to the refresh until every required candidate has completed. Any
- * cancellation, pending candidate, unvalidated network, or request-level I/O failure leaves the
- * previously published pool untouched.
+ * cancellation, pending candidate, or unvalidated network leaves the previously published pool
+ * untouched. Candidate-level request failures are completed negative test results.
  */
 internal object VerifiedPoolPolicy {
     fun shouldPublish(
         runCompleted: Boolean,
         pendingExistingCount: Int,
         hasValidatedUnderlyingInternet: Boolean?,
-        networkFailureCount: Int,
     ): Boolean =
         runCompleted &&
             pendingExistingCount == 0 &&
-            hasValidatedUnderlyingInternet == true &&
-            networkFailureCount == 0
+            hasValidatedUnderlyingInternet == true
 
     fun admitCandidate(
         current: List<VerifiedRankedServer>,

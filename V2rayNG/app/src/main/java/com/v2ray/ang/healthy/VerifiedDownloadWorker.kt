@@ -31,6 +31,15 @@ internal data class VerifiedDownloadResult(
     val testedAt: Long,
 )
 
+internal class VerifiedDownloadFailure(
+    val candidateGuid: String,
+    val phase: String,
+    cause: Throwable,
+) : IOException("Candidate $candidateGuid failed during $phase", cause) {
+    val isInfrastructureFailure: Boolean
+        get() = phase == "core_environment" || phase == "core_start"
+}
+
 /** Diagnostic-only result; it is deliberately not accepted by Verified qualification. */
 internal data class VerifiedDownloadComparisonResult(
     val endpoint: String,
@@ -355,7 +364,7 @@ internal class VerifiedDownloadWorker(context: Context) {
                     "diagnostics=${downloadFailure?.diagnostics ?: "none"} " +
                     "causeChain=${formatCauseChain(e)}",
             )
-            throw IOException("Candidate $guid failed during $phase", e)
+            throw VerifiedDownloadFailure(guid, phase, e)
         } finally {
             try {
                 stopController?.invoke()

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.IOException
 
 class VerifiedDownloadQualificationTest {
 
@@ -103,11 +104,10 @@ class VerifiedDownloadRunPolicyTest {
     }
 
     @Test
-    fun emptyManualCandidateSetDoesNotPublishOrReplaceTheExistingPool() {
+    fun completedManualRunPublishesItsActualPassersAfterCandidateFailures() {
         assertFalse(VerifiedDownloadRunPolicy.shouldPublishManualResults(0))
         assertTrue(VerifiedDownloadRunPolicy.shouldPublishManualResults(1))
-        assertFalse(VerifiedDownloadRunPolicy.shouldPublishManualResults(1, networkFailureCount = 1))
-        assertFalse(VerifiedDownloadRunPolicy.shouldPublishManualResults(10, networkFailureCount = 2))
+        assertTrue(VerifiedDownloadRunPolicy.shouldPublishManualResults(10))
     }
 
     @Test
@@ -421,40 +421,32 @@ class VerifiedDownloadEndpointPolicyTest {
 
 class VerifiedPoolPolicyTest {
 
-    private fun entry(
-        guid: String,
-        speed: Double,
-        stability: Double = 1.0,
-        ttfb: Long = 100L,
-        latency: Long = 100L,
-    ) = VerifiedRankedServer(
+    private fun entry(guid: String, speed: Double) = VerifiedRankedServer(
         guid = guid,
         averageSpeedMbps = speed,
-        stability = stability,
-        ttfbMillis = ttfb,
-        delayMillis = latency,
+        stability = 1.0,
+        ttfbMillis = 100L,
+        delayMillis = 100L,
         testedAt = 1L,
     )
 
     @Test
     fun publishesOnlyAfterTheWholeStagedRunCompletes() {
-        assertTrue(VerifiedPoolPolicy.shouldPublish(true, 0, true, 0))
-        assertFalse(VerifiedPoolPolicy.shouldPublish(false, 0, true, 0))
-        assertFalse(VerifiedPoolPolicy.shouldPublish(true, 1, true, 0))
+        assertTrue(VerifiedPoolPolicy.shouldPublish(true, 0, true))
+        assertFalse(VerifiedPoolPolicy.shouldPublish(false, 0, true))
+        assertFalse(VerifiedPoolPolicy.shouldPublish(true, 1, true))
     }
 
     @Test
-    fun preservesPreviousPoolWhenNetworkIsUnvalidatedOrARequestFails() {
-        assertFalse(VerifiedPoolPolicy.shouldPublish(true, 0, false, 0))
-        assertFalse(VerifiedPoolPolicy.shouldPublish(true, 0, null, 0))
-        assertFalse(VerifiedPoolPolicy.shouldPublish(true, 0, true, 1))
+    fun preservesPreviousPoolWhenUnderlyingNetworkIsUnvalidated() {
+        assertFalse(VerifiedPoolPolicy.shouldPublish(true, 0, false))
+        assertFalse(VerifiedPoolPolicy.shouldPublish(true, 0, null))
     }
 
     @Test
     fun fillsAvailableSlotBeforeConsideringReplacement() {
         val current = (1..9).map { entry("server-$it", 6.0 + it / 10.0) }
-        val candidate = entry("new", 5.0)
-        val next = VerifiedPoolPolicy.admitCandidate(current, candidate, protectedGuid = null)
+        val next = VerifiedPoolPolicy.admitCandidate(current, entry("new", 5.0), protectedGuid = null)
         assertEquals(10, next?.size)
         assertTrue(requireNotNull(next).any { it.guid == "new" })
     }
@@ -462,8 +454,7 @@ class VerifiedPoolPolicyTest {
     @Test
     fun replacesOnlyWeakestNonSelectedEntryWhenCandidateRanksHigher() {
         val current = (1..10).map { entry("server-$it", 5.0 + it) }
-        val candidate = entry("new", 20.0)
-        val next = VerifiedPoolPolicy.admitCandidate(current, candidate, protectedGuid = "server-10")
+        val next = VerifiedPoolPolicy.admitCandidate(current, entry("new", 20.0), protectedGuid = "server-10")
         val admitted = requireNotNull(next)
         assertEquals(10, admitted.size)
         assertTrue(admitted.any { it.guid == "new" })
@@ -474,7 +465,15 @@ class VerifiedPoolPolicyTest {
     @Test
     fun rejectsCandidateThatDoesNotOutrankReplaceableEntry() {
         val current = (1..10).map { entry("server-$it", 6.0 + it) }
-        val candidate = entry("new", 5.0)
-        assertNull(VerifiedPoolPolicy.admitCandidate(current, candidate, protectedGuid = "server-1"))
+        assertNull(VerifiedPoolPolicy.admitCandidate(current, entry("new", 5.0), protectedGuid = "server-1"))
+    }
+}
+
+class VerifiedDownloadFailurePolicyTest {
+    @Test
+    fun temporaryCoreStartupFailuresAbortTheWholePoolOperation() {
+        assertTrue(VerifiedDownloadFailure("server-a", "core_environment", IOException()).isInfrastructureFailure)
+        assertTrue(VerifiedDownloadFailure("server-a", "core_start", IOException()).isInfrastructureFailure)
+        assertFalse(VerifiedDownloadFailure("server-a", "sample1_cloudflare", IOException()).isInfrastructureFailure)
     }
 }

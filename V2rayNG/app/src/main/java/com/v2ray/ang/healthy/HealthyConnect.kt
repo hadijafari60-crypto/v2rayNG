@@ -448,7 +448,6 @@ object HealthyConnect {
                 )
                 val worker = VerifiedDownloadWorker(app)
                 val qualified = ArrayList<QualifiedVerifiedCandidate>(VerifiedDownloadRunPolicy.MANUAL_SUCCESS_TARGET)
-                var networkFailureCount = 0
 
                 for ((index, candidate) in candidates.withIndex()) {
                     if (!kotlin.coroutines.coroutineContext.isActive) throw CancellationException()
@@ -475,7 +474,7 @@ object HealthyConnect {
                                 e,
                             )
                         }
-                        networkFailureCount++
+
                         LogUtil.w(
                             AppConfig.TAG,
                             "HealthyConnect: manual download candidate failed for ${candidate.guid}: ${e.message}",
@@ -487,7 +486,7 @@ object HealthyConnect {
                     if (VerifiedDownloadRunPolicy.shouldStopManual(qualified.size, index + 1)) break
                 }
 
-                if (!VerifiedDownloadRunPolicy.shouldPublishManualResults(candidates.size, networkFailureCount)) {
+                if (!VerifiedDownloadRunPolicy.shouldPublishManualResults(candidates.size)) {
                     _verifiedDownloadState.update {
                         it.copy(
                             running = false,
@@ -1580,9 +1579,8 @@ object HealthyConnect {
     }
 
     /**
-     * Re-tests existing Verified entries first, publishing each completed result while preserving
-     * entries whose own retest has not completed. Healthy candidates are then consumed as RTT
-     * results arrive, with the same bounded attempt budget and two-worker limit.
+     * Re-tests existing Verified entries and Healthy candidates into a private staged snapshot.
+     * The previous pool remains visible until every required attempt completes successfully.
      */
     private suspend fun refreshVerifiedPool(
         reportAutomaticProgress: Boolean = false,
@@ -1665,7 +1663,6 @@ object HealthyConnect {
         val activeDeepTests = ConcurrentHashMap<String, String>()
         val worker = VerifiedDownloadWorker(app)
         var attemptedCount = 0
-        var networkFailureCount = 0
 
         if (reportAutomaticProgress) {
             _automaticDeepTestState.update { it.copy(candidateCount = currentCandidates.size) }
@@ -1716,6 +1713,12 @@ object HealthyConnect {
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: java.io.IOException) {
+                                if (e is VerifiedDownloadFailure && e.isInfrastructureFailure) {
+                                    throw IllegalStateException(
+                                        "Temporary core failed during automatic Verified refill",
+                                        e,
+                                    )
+                                }
                                 if (VerifiedDownloadRunPolicy.shouldAbortNetworkDependentRun(
                                         withContext(Dispatchers.IO) { hasUnderlyingInternet() },
                                     )
@@ -1725,7 +1728,7 @@ object HealthyConnect {
                                         e,
                                     )
                                 }
-                                networkFailureCount++
+
                                 LogUtil.w(
                                     AppConfig.TAG,
                                     "HealthyConnect: automatic Verified candidate failed for ${candidate.guid}: ${e.message}",
@@ -1748,7 +1751,6 @@ object HealthyConnect {
                         if (result == null) {
                             if (existingVerified) {
                                 pendingExisting.remove(candidate.guid)
-
                             }
                             if (reportAutomaticProgress) {
                                 _automaticDeepTestState.update {
@@ -1859,7 +1861,7 @@ object HealthyConnect {
                 runCompleted = true,
                 pendingExistingCount = pendingExisting.size,
                 hasValidatedUnderlyingInternet = validatedInternet,
-                networkFailureCount = networkFailureCount,
+
             )
         ) {
             LogUtil.w(
