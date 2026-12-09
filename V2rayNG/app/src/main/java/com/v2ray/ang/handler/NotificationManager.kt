@@ -13,15 +13,22 @@ import androidx.core.app.NotificationCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.dto.TrafficStatsUiState
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.toSpeedString
+import com.v2ray.ang.healthy.HealthyConnect
+import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.ui.mobile.main.MainActivity
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.min
@@ -39,14 +46,20 @@ object NotificationManager {
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
 
+    private val _trafficStats = MutableStateFlow(TrafficStatsUiState())
+
+    /** Shared snapshot so the home screen never consumes the core's resettable counters itself. */
+    val trafficStats: StateFlow<TrafficStatsUiState> = _trafficStats.asStateFlow()
+
     /**
-     * Starts the speed notification.
-     * @param currentConfig The current profile configuration.
+     * Starts the speed sampler. The sampler always runs while the core is up so the home screen
+     * can show live traffic; the notification text is still gated by the speed preference.
      */
     fun startSpeedNotification() {
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) != true) return
         if (speedNotificationJob != null || CoreServiceManager.isRunning() == false) return
 
+        _trafficStats.update { it.copy(uploadBytesPerSecond = 0, downloadBytesPerSecond = 0, isActive = true) }
+        publishTrafficStats()
         var lastZeroSpeed = false
 
         speedNotificationJob = CoroutineScope(Dispatchers.IO).launch {
@@ -137,6 +150,8 @@ object NotificationManager {
         speedNotificationJob?.cancel()
         speedNotificationJob = null
         mNotificationManager = null
+        _trafficStats.value = TrafficStatsUiState()
+        MessageHelper.sendMsg2UI(service, HealthyConnect.MSG_TRAFFIC_STATS_UPDATE, _trafficStats.value)
     }
 
     /**
@@ -146,7 +161,11 @@ object NotificationManager {
         speedNotificationJob?.let {
             it.cancel()
             speedNotificationJob = null
-            updateNotification("", 0, 0)
+            _trafficStats.update { stats -> stats.copy(uploadBytesPerSecond = 0, downloadBytesPerSecond = 0) }
+            publishTrafficStats()
+            if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true) {
+                updateNotification("", 0, 0)
+            }
         }
     }
 
@@ -223,7 +242,8 @@ object NotificationManager {
 
     /**
      * Updates the speed notification once.
-     * Queries traffic stats, separates proxy and direct, and updates the notification.
+     * Queries traffic stats, separates proxy and direct, publishes a snapshot to the UI and
+     * updates the notification when the speed preference is on.
      * @param lastZeroSpeed The previous zero speed state.
      * @return The current zero speed state.
      */
@@ -266,7 +286,16 @@ object NotificationManager {
         val proxyTotal = proxyUplink + proxyDownlink
         val directTotal = directUplink + directDownlink
         val zeroSpeed = proxyTotal + directTotal == 0L
-        if (!zeroSpeed || !lastZeroSpeed) {
+        val previousStats = _trafficStats.value
+        _trafficStats.value = previousStats.copy(
+            uploadBytesPerSecond = (proxyUplink / sinceLastQueryInSeconds).toLong(),
+            downloadBytesPerSecond = (proxyDownlink / sinceLastQueryInSeconds).toLong(),
+            uploadedBytes = previousStats.uploadedBytes + proxyUplink,
+            downloadedBytes = previousStats.downloadedBytes + proxyDownlink,
+            isActive = true,
+        )
+        publishTrafficStats()
+        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true && (!zeroSpeed || !lastZeroSpeed)) {
             val text = StringBuilder()
             appendSpeedString(
                 text, AppConfig.TAG_PROXY,
@@ -283,6 +312,14 @@ object NotificationManager {
         }
         lastQueryTime = queryTime
         return zeroSpeed
+    }
+
+    /**
+     * Publishes the latest daemon-process snapshot to the UI process.
+     */
+    private fun publishTrafficStats() {
+        val service = getService() ?: return
+        MessageHelper.sendMsg2UI(service, HealthyConnect.MSG_TRAFFIC_STATS_UPDATE, _trafficStats.value)
     }
 
     /**

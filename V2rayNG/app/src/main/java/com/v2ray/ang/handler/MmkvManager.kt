@@ -100,6 +100,17 @@ object MmkvManager {
         if (!success) throw ProfileStorageException(message)
     }
 
+    private fun restoreStorageValue(storage: MMKV, key: String, previousValue: String?) {
+        if (previousValue == null) {
+            storage.remove(key)
+        } else {
+            requireStorageWrite(
+                storage.encode(key, previousValue),
+                "Failed to restore storage value",
+            )
+        }
+    }
+
     private fun persistServerList(serverList: List<String>, subscriptionId: String): Boolean {
         return mainStorage.encode(serverListKey(subscriptionId), JsonUtil.toJson(serverList))
     }
@@ -319,20 +330,42 @@ object MmkvManager {
         rawConfigs: Map<String, String>,
         subscriptionId: String,
         append: Boolean,
+        preserveCurrentSelection: Boolean = false,
+        affiliations: Map<String, ServerAffiliationInfo> = emptyMap(),
+        orderedGuids: List<String>? = null,
+        allowEmptyReplacement: Boolean = false,
+        expectedGroupList: List<String>? = null,
+        expectedSelection: String? = null,
+        requireSelectionMatch: Boolean = false,
     ) {
-        if (profiles.isEmpty()) return
+        if (profiles.isEmpty() && (append || !allowEmptyReplacement)) return
 
         withProfileIndexLock {
-            val replacedServers = if (append) {
-                emptyList()
-            } else {
-                decodeServerList(subscriptionId).toList()
+            val replacedServers = if (append) emptyList() else decodeServerList(subscriptionId).toList()
+            if (!append && expectedGroupList != null && replacedServers != expectedGroupList) {
+                throw ProfileStorageException("The target group changed before the profile batch could be published")
             }
+
             val previousSelection = getSelectServer()
-            val selectedProfile = if (!append &&
-                previousSelection != null &&
-                previousSelection in replacedServers
-            ) {
+            if (requireSelectionMatch && previousSelection != expectedSelection) {
+                throw ProfileStorageException("The selected server changed before the profile batch could be published")
+            }
+
+            if (orderedGuids != null) {
+                require(
+                    !append &&
+                        orderedGuids.size == profiles.size &&
+                        orderedGuids.toSet() == profiles.keys,
+                ) { "Ordered profile GUIDs must exactly match the replacement batch" }
+            }
+
+            val previousListJson = mainStorage.decodeString(serverListKey(subscriptionId))
+            val previousSelectionRaw = mainStorage.decodeString(KEY_SELECTED_SERVER)
+            val previousProfilePayloads = profiles.keys.associateWith { profileFullStorage.decodeString(it) }
+            val previousRawPayloads = rawConfigs.keys.associateWith { serverRawStorage.decodeString(it) }
+            val previousAffiliationPayloads = affiliations.keys.associateWith { serverAffStorage.decodeString(it) }
+
+            val selectedProfile = if (!append && previousSelection != null && previousSelection in replacedServers) {
                 decodeServerConfig(previousSelection)
             } else {
                 null
@@ -341,56 +374,96 @@ object MmkvManager {
                 profiles = profiles,
                 currentSelection = previousSelection,
                 selectedProfile = selectedProfile,
+                preserveCurrentSelection = preserveCurrentSelection,
             )
 
-            profiles.forEach { (guid, profile) ->
-                requireStorageWrite(
-                    profileFullStorage.encode(guid, JsonUtil.toJson(profile)),
-                    "Failed to save profile payload",
-                )
-                rawConfigs[guid]?.let { raw ->
+            try {
+                profiles.forEach { (guid, profile) ->
                     requireStorageWrite(
-                        serverRawStorage.encode(guid, raw),
-                        "Failed to save raw profile payload",
+                        profileFullStorage.encode(guid, JsonUtil.toJson(profile)),
+                        "Failed to save profile payload",
+                    )
+                    rawConfigs[guid]?.let { raw ->
+                        requireStorageWrite(
+                            serverRawStorage.encode(guid, raw),
+                            "Failed to save raw profile payload",
+                        )
+                    }
+                }
+                affiliations.forEach { (guid, affiliation) ->
+                    requireStorageWrite(
+                        serverAffStorage.encode(guid, JsonUtil.toJson(affiliation)),
+                        "Failed to save profile affiliation",
                     )
                 }
+
+                val serverList = if (append) {
+                    decodeServerList(subscriptionId)
+                } else {
+                    ProfileReplacement.findKeptGroups(
+                        replacedProfiles = replacedServers.associateWith(::decodeServerConfig),
+                        profiles = profiles.values,
+                    ).toMutableList()
+                }
+                val indexedServers = serverList.toHashSet()
+                val profileOrder = orderedGuids ?: profiles.keys.toList()
+                serverList.addAll(0, profileOrder.filter { indexedServers.add(it) })
+
+                requireStorageWrite(
+                    persistServerList(serverList, subscriptionId),
+                    "Failed to publish profile index",
+                )
+                replacementSelection?.let { guid ->
+                    requireStorageWrite(
+                        mainStorage.encode(KEY_SELECTED_SERVER, guid),
+                        "Failed to update selected profile",
+                    )
+                }
+            } catch (error: Exception) {
+                var rollbackFailure: Exception? = null
+                fun rollback(action: () -> Unit) {
+                    try {
+                        action()
+                    } catch (failure: Exception) {
+                        if (rollbackFailure == null) rollbackFailure = failure
+                        else rollbackFailure?.addSuppressed(failure)
+                    }
+                }
+
+                previousProfilePayloads.forEach { (guid, value) ->
+                    rollback { restoreStorageValue(profileFullStorage, guid, value) }
+                }
+                previousRawPayloads.forEach { (guid, value) ->
+                    rollback { restoreStorageValue(serverRawStorage, guid, value) }
+                }
+                previousAffiliationPayloads.forEach { (guid, value) ->
+                    rollback { restoreStorageValue(serverAffStorage, guid, value) }
+                }
+                rollback { restoreStorageValue(mainStorage, serverListKey(subscriptionId), previousListJson) }
+                rollback { restoreStorageValue(mainStorage, KEY_SELECTED_SERVER, previousSelectionRaw) }
+
+                rollbackFailure?.let {
+                    error.addSuppressed(it)
+                    Log.e(TAG, "Failed to roll back profile batch", it)
+                }
+                throw error
             }
 
-            val serverList = if (append) {
-                decodeServerList(subscriptionId)
-            } else {
-                ProfileReplacement.findKeptGroups(
-                    replacedProfiles = replacedServers.associateWith(::decodeServerConfig),
-                    profiles = profiles.values,
-                ).toMutableList()
-            }
-            val indexedServers = serverList.toHashSet()
-            profiles.keys.forEach { guid ->
-                if (indexedServers.add(guid)) {
-                    serverList.add(0, guid)
-                }
-            }
-            requireStorageWrite(
-                persistServerList(serverList, subscriptionId),
-                "Failed to publish profile index",
-            )
-            replacementSelection?.let { guid ->
-                requireStorageWrite(
-                    mainStorage.encode(KEY_SELECTED_SERVER, guid),
-                    "Failed to update selected profile",
-                )
-            }
             if (replacedServers.isEmpty()) return@withProfileIndexLock
 
-            val protectedServer = replacementSelection ?: previousSelection
+            val protectedServer = if (preserveCurrentSelection) previousSelection else replacementSelection ?: previousSelection
             val referencedByOtherGroups = decodeServersReferencedByOtherGroups(subscriptionId)
             val removablePayloads = ProfileReplacement.findRemovablePayloads(
                 replacedServers = replacedServers,
-                replacementServers = serverList.toSet(),
+                replacementServers = decodeServerList(subscriptionId).toSet(),
                 protectedServer = protectedServer,
                 serversReferencedByOtherGroups = referencedByOtherGroups,
             )
-            removeProfilePayloads(removablePayloads)
+            try {
+                removeProfilePayloads(removablePayloads)
+            } catch (cleanupError: Exception) {
+                Log.e(TAG, "Failed to clean superseded profile payloads", cleanupError)
+            }
         }
     }
 
@@ -497,6 +570,26 @@ object MmkvManager {
         }
         val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
         aff.testDelayMillis = testResult
+        serverAffStorage.encode(guid, JsonUtil.toJson(aff))
+    }
+
+
+    /**
+     * Stores a successful, manually requested Verified download test without touching latency.
+     */
+    fun encodeServerDownloadResult(
+        guid: String,
+        speedMbps: Double,
+        stability: Double,
+        ttfbMillis: Long,
+        testedAt: Long,
+    ) {
+        if (guid.isBlank() || !speedMbps.isFinite() || speedMbps <= 0.0) return
+        val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
+        aff.downloadSpeedMbps = speedMbps
+        aff.downloadStability = stability.coerceIn(0.0, 1.0)
+        aff.downloadTtfbMillis = ttfbMillis.coerceAtLeast(0L)
+        aff.downloadTestedAt = testedAt.coerceAtLeast(0L)
         serverAffStorage.encode(guid, JsonUtil.toJson(aff))
     }
 

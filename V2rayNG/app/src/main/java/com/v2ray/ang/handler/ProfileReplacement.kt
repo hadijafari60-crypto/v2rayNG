@@ -13,8 +13,10 @@ internal object ProfileReplacement {
         profiles: Map<String, ProfileItem>,
         currentSelection: String?,
         selectedProfile: ProfileItem?,
+        preserveCurrentSelection: Boolean = false,
     ): String? {
         if (profiles.isEmpty()) return null
+        if (preserveCurrentSelection && !currentSelection.isNullOrBlank()) return null
         if (currentSelection.isNullOrBlank()) return profiles.keys.first()
         if (selectedProfile == null) return null
 
