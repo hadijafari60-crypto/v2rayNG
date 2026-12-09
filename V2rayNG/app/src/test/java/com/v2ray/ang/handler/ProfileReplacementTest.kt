@@ -130,6 +130,18 @@ class ProfileReplacementTest {
     }
 
     @Test
+    fun `keeps selected stale payload when the Verified pool becomes empty`() {
+        val result = ProfileReplacement.findRemovablePayloads(
+            replacedServers = listOf("selected", "stale"),
+            replacementServers = emptySet(),
+            protectedServer = "selected",
+            serversReferencedByOtherGroups = emptySet(),
+        )
+
+        assertEquals(setOf("stale"), result)
+    }
+
+    @Test
     fun `keeps all payloads when another group index is unreadable`() {
         val result = ProfileReplacement.findRemovablePayloads(
             replacedServers = listOf("candidate"),
