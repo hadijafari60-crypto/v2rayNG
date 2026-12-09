@@ -492,12 +492,18 @@ object HealthyConnect {
                     if (VerifiedDownloadRunPolicy.shouldStopManual(qualified.size, index + 1)) break
                 }
 
-                if (!VerifiedDownloadRunPolicy.shouldPublishManualResults(candidates.size)) {
+                if (!VerifiedDownloadRunPolicy.shouldPublishManualResults(qualified.size)) {
+                    // A completed run with no passing candidate is not a publishable snapshot.
+                    // Keep the previous usable pool and let the independent Healthy refill run.
+                    refillNeeded = true
                     _verifiedDownloadState.update {
                         it.copy(
                             running = false,
                             currentServer = "",
-                            message = app.getString(R.string.healthy_verified_manual_failed),
+                            message = app.getString(
+                                R.string.healthy_verified_manual_finished_refill,
+                                qualified.size,
+                            ),
                         )
                     }
                     return@launch
@@ -1070,7 +1076,10 @@ object HealthyConnect {
                         next.candidate.remarks.ifBlank { next.candidate.guid },
                     )
                 } else {
-                    "Switched to ${next.candidate.remarks.ifBlank { "the next server" }}"
+                    app.getString(
+                        R.string.healthy_guard_switched_to,
+                        next.candidate.remarks.ifBlank { next.candidate.guid },
+                    )
                 }
                 _state.update { it.copy(notice = notice) }
                 LauncherManager.restartService(app)
