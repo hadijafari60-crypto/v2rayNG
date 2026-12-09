@@ -544,7 +544,6 @@ object HealthyConnect {
         return true
     }
 
-    /** Publishes only the manually re-qualified entries after the complete manual run succeeds. */
     /** Publishes one fully staged manual result set; a failed or cancelled run never calls this. */
     private fun publishManualVerifiedPool(qualified: List<QualifiedVerifiedCandidate>) {
         val current = MmkvManager.decodeServerList(VERIFIED_GROUP_ID).toList()
@@ -1855,8 +1854,25 @@ object HealthyConnect {
             discoverAndTestHealthyCandidates()
         }
 
-        if (pendingExisting.isEmpty() && poolEntries.isEmpty() && currentGuids.isNotEmpty()) {
+        val validatedInternet = withContext(Dispatchers.IO) { hasUnderlyingInternet() }
+        if (!VerifiedPoolPolicy.shouldPublish(
+                runCompleted = true,
+                pendingExistingCount = pendingExisting.size,
+                hasValidatedUnderlyingInternet = validatedInternet,
+                networkFailureCount = networkFailureCount,
+            )
+        ) {
+            LogUtil.w(
+                AppConfig.TAG,
+                "HealthyConnect: preserving the previous Verified pool because the staged refresh was incomplete or failed",
+            )
+            return false
+        }
 
+        if (poolEntries.isNotEmpty() || currentGuids.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                publishVerifiedPool(poolEntries.values.toList())
+            }
         }
         return true
     }
@@ -1883,10 +1899,6 @@ object HealthyConnect {
             .sortedWith(compareBy<VerifiedCandidate>({ it.delayMillis }, { it.guid }))
     }
 
-    /**
-     * Publishes a consistent snapshot after each completed Deep Test. Untested prior entries are
-     * included with their previous metadata; a failed entry is omitted only after its own result.
-     */
     /**
      * Atomically publishes the completed staged Verified snapshot. All metrics and profile
      * payloads are written before the ordered group index becomes visible.
