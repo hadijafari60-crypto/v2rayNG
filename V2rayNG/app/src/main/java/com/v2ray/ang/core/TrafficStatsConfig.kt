@@ -1,4 +1,4 @@
-package com.v2ray.ang.healthy
+package com.v2ray.ang.core
 
 import com.google.gson.JsonObject
 import com.v2ray.ang.util.JsonUtil

@@ -1,4 +1,4 @@
-package com.v2ray.ang.healthy
+package com.v2ray.ang.core
 
 import com.v2ray.ang.util.JsonUtil
 import org.junit.jupiter.api.Assertions.assertEquals

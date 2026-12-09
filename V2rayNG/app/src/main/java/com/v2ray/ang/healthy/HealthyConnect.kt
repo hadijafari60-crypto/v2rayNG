@@ -207,7 +207,7 @@ object HealthyConnect {
     private const val VERIFIED_POOL_SIZE = VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE
     private const val VERIFIED_DOWNLOAD_CANDIDATE_LIMIT = VerifiedDownloadRunPolicy.MANUAL_MAX_ATTEMPTS
     /** Daemon -> UI traffic snapshot. Chosen to stay clear of the upstream MSG_* values. */
-    const val MSG_TRAFFIC_STATS_UPDATE = 9
+    const val AppConfig.MSG_TRAFFIC_STATS_UPDATE = 9
 
     const val ERROR_NO_SERVER = "NO_SERVER"
     const val ERROR_NO_HEALTHY = "NO_HEALTHY_SERVERS"
@@ -679,7 +679,7 @@ object HealthyConnect {
                     _state.update { it.copy(liveDelayMillis = 0) }
                 }
 
-                MSG_TRAFFIC_STATS_UPDATE -> message
+                AppConfig.MSG_TRAFFIC_STATS_UPDATE -> message
                     .serializable<TrafficStatsUiState>("content")
                     ?.let(TrafficStatsUiStateStore::update)
 
@@ -726,10 +726,10 @@ object HealthyConnect {
         scope.launch(Dispatchers.IO) {
             val last = MmkvManager.decodeSettingsLong(KEY_LAST_REFRESH, 0L)
             _state.update { it.copy(lastRefreshAt = last) }
+            startAutoRefresh()
         }
         // Asks the daemon to report its current running state.
         MessageHelper.sendMsg2Service(app, AppConfig.MSG_REGISTER_CLIENT, "")
-        startAutoRefresh()
     }
 
     /**

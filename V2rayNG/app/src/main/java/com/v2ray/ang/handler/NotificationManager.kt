@@ -17,7 +17,6 @@ import com.v2ray.ang.dto.TrafficStatsUiState
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.toSpeedString
-import com.v2ray.ang.healthy.HealthyConnect
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.ui.mobile.main.MainActivity
@@ -151,7 +150,7 @@ object NotificationManager {
         speedNotificationJob = null
         mNotificationManager = null
         _trafficStats.value = TrafficStatsUiState()
-        MessageHelper.sendMsg2UI(service, HealthyConnect.MSG_TRAFFIC_STATS_UPDATE, _trafficStats.value)
+        MessageHelper.sendMsg2UI(service, AppConfig.MSG_TRAFFIC_STATS_UPDATE, _trafficStats.value)
     }
 
     /**
@@ -319,7 +318,7 @@ object NotificationManager {
      */
     private fun publishTrafficStats() {
         val service = getService() ?: return
-        MessageHelper.sendMsg2UI(service, HealthyConnect.MSG_TRAFFIC_STATS_UPDATE, _trafficStats.value)
+        MessageHelper.sendMsg2UI(service, AppConfig.MSG_TRAFFIC_STATS_UPDATE, _trafficStats.value)
     }
 
     /**
