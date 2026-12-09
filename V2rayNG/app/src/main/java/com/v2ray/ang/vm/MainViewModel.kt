@@ -879,7 +879,10 @@ class MainViewModel(
     }
 
     fun refreshSelectedGuid() {
-        _uiState.update { it.copy(selectedGuid = getSelectServer()) }
+        viewModelScope.launch(ioDispatcher) {
+            val selectedGuid = getSelectServer()
+            _uiState.update { it.copy(selectedGuid = selectedGuid) }
+        }
     }
 
     fun removeServerAndRefresh(guid: String) {

@@ -8,6 +8,7 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.Composable
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
@@ -18,6 +19,7 @@ import com.v2ray.ang.enums.PermissionType
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.healthy.HealthyConnect
 import com.v2ray.ang.ui.mobile.AboutActivity
 import com.v2ray.ang.ui.mobile.BackupActivity
 import com.v2ray.ang.ui.mobile.CheckUpdateActivity
@@ -46,6 +48,7 @@ import com.v2ray.ang.ui.mobile.server.ServerWireguardActivity
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import com.v2ray.ang.vm.MainViewModel
+import kotlinx.coroutines.launch
 
 open class MainActivity : HelperBaseComponentActivity() {
 
@@ -88,6 +91,13 @@ open class MainActivity : HelperBaseComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mainViewModel.onAction(MainAction.Initialize)
+        HealthyConnect.attach(application)
+        lifecycleScope.launch {
+            HealthyConnect.connectRequests.collect {
+                mainViewModel.refreshSelectedGuid()
+                LauncherManager.restartServiceOrStart(this@MainActivity, ::requestServiceStart)
+            }
+        }
 
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
         handleRefreshIntent(intent)

@@ -664,4 +664,9 @@
     <string name="healthy_home_error_vpn_permission">打开应用并允许 VPN 权限</string>
     <string name="healthy_home_connect">连接</string>
     <string name="healthy_home_disconnect">断开连接</string>
+    <string name="healthy_home_pool_count">%1$d / %2$d Healthy</string>
+    <string name="healthy_home_server_speed_latency">%1$.1f Mbps · %2$d 毫秒</string>
+    <string name="healthy_home_latency">%1$d 毫秒</string>
+    <string name="healthy_home_bytes">%1$d B</string>
+    <string name="healthy_home_traffic_size">%1$.1f %2$s</string>
 </resources>

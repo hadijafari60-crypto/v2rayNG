@@ -674,4 +674,9 @@
     <string name="healthy_home_error_vpn_permission">افتح التطبيق واسمح بإذن VPN</string>
     <string name="healthy_home_connect">اتصال</string>
     <string name="healthy_home_disconnect">قطع الاتصال</string>
+    <string name="healthy_home_pool_count">%1$d / %2$d Healthy</string>
+    <string name="healthy_home_server_speed_latency">%1$.1f ميجابت/ث · %2$d مللي ثانية</string>
+    <string name="healthy_home_latency">%1$d مللي ثانية</string>
+    <string name="healthy_home_bytes">%1$d بايت</string>
+    <string name="healthy_home_traffic_size">%1$.1f %2$s</string>
 </resources>
