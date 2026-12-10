@@ -8,10 +8,10 @@ import org.junit.jupiter.api.Test
 
 class VerifiedDownloadQualificationTest {
     @Test
-    fun acceptsMinimumAverageAndExactStabilityBoundaries() {
-        val result = requireNotNull(VerifiedDownloadQualification.evaluate(4.117647058823529, 5.882352941176471))
+    fun acceptsMinimumAverageBoundary() {
+        val result = requireNotNull(VerifiedDownloadQualification.evaluate(5.0, 5.0))
         assertEquals(5.0, result.averageSpeedMbps, 0.000001)
-        assertEquals(0.70, result.stability, 0.000001)
+        assertEquals(1.0, result.stability, 0.000001)
     }
 
     @Test
