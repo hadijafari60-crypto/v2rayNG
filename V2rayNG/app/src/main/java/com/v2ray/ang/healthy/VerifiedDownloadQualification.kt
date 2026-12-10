@@ -79,9 +79,9 @@ internal object VerifiedPoolProgressPolicy {
         candidate: VerifiedRankedServer,
         protectedGuid: String?,
     ): List<VerifiedRankedServer>? {
-        if (!candidate.isQualified) return null
+        if (!candidate.isQualified || current.any { it.guid == candidate.guid }) return null
 
-        if (current.none { it.guid == candidate.guid } &&
+        if (current.size < VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE &&
             current.size < VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE
         ) {
             return VerifiedRanking.sort(current + candidate)
