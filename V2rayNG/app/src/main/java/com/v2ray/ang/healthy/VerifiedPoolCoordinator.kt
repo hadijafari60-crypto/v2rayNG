@@ -305,23 +305,27 @@ internal class VerifiedPoolCoordinator(context: Context) {
     ): Int {
         val currentGuids = MmkvManager.decodeServerList(VERIFIED_GROUP_ID).distinct()
         val selectedGuid = MmkvManager.getSelectServer()
-        val selectedIsInPool = selectedGuid != null && selectedGuid in currentGuids
-        val selectedCandidate = if (selectedIsInPool && candidates.none { it.targetGuid == selectedGuid }) {
-            val profile = MmkvManager.decodeServerConfig(selectedGuid!!)
-            val info = MmkvManager.decodeServerAffiliationInfo(selectedGuid)
-            if (profile != null) {
-                VerifiedPoolCandidate(
-                    sourceGuid = selectedGuid,
-                    targetGuid = selectedGuid,
-                    profile = profile,
-                    latencyMillis = info?.testDelayMillis ?: 0L,
-                    previousSpeedMbps = if (selectedGuid in attemptedGuids || !isEligibleProfile(profile)) 0.0 else info?.downloadSpeedMbps ?: 0.0,
-                    previousStability = if (selectedGuid in attemptedGuids || !isEligibleProfile(profile)) 0.0 else info?.downloadStability ?: 0.0,
-                    previousTtfbMillis = if (selectedGuid in attemptedGuids || !isEligibleProfile(profile)) 0L else info?.downloadTtfbMillis ?: 0L,
-                    previousTestedAt = if (selectedGuid in attemptedGuids || !isEligibleProfile(profile)) 0L else info?.downloadTestedAt ?: 0L,
-                )
-            } else null
-        } else null
+        val selectedCandidate = selectedGuid
+            ?.takeIf { it in currentGuids }
+            ?.takeIf { guid -> candidates.none { it.targetGuid == guid } }
+            ?.let { activeGuid ->
+                val profile = MmkvManager.decodeServerConfig(activeGuid)
+                val info = MmkvManager.decodeServerAffiliationInfo(activeGuid)
+                profile?.let {
+                    val invalidatePreviousQualification =
+                        activeGuid in attemptedGuids || !isEligibleProfile(it)
+                    VerifiedPoolCandidate(
+                        sourceGuid = activeGuid,
+                        targetGuid = activeGuid,
+                        profile = it,
+                        latencyMillis = info?.testDelayMillis ?: 0L,
+                        previousSpeedMbps = if (invalidatePreviousQualification) 0.0 else info?.downloadSpeedMbps ?: 0.0,
+                        previousStability = if (invalidatePreviousQualification) 0.0 else info?.downloadStability ?: 0.0,
+                        previousTtfbMillis = if (invalidatePreviousQualification) 0L else info?.downloadTtfbMillis ?: 0L,
+                        previousTestedAt = if (invalidatePreviousQualification) 0L else info?.downloadTestedAt ?: 0L,
+                    )
+                }
+            }
 
         val qualified = VerifiedRanking.sort(candidates.map { it.ranked() })
             .mapNotNull { ranked -> candidates.firstOrNull { it.targetGuid == ranked.guid } }
