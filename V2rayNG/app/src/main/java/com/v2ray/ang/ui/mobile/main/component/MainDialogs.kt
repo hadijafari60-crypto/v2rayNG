@@ -1,5 +1,8 @@
 package com.v2ray.ang.ui.mobile.main.component
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.res.stringResource
@@ -32,6 +35,12 @@ fun MainDialogs(
     showRemoveConfirm: ServerDeleteTarget?,
     onDismissRemove: () -> Unit,
     onConfirmRemove: (String) -> Unit,
+    showVerifiedBuildConfirm: Boolean,
+    onDismissVerifiedBuild: () -> Unit,
+    onConfirmVerifiedBuild: () -> Unit,
+    showManualVerifiedConfirm: Boolean,
+    onDismissManualVerified: () -> Unit,
+    onConfirmManualVerified: () -> Unit,
 ) {
     if (showDelAllConfirm) {
         DeleteConfirmDialog(
@@ -52,6 +61,40 @@ fun MainDialogs(
             message = stringResource(R.string.confirm_delete_invalid_profiles),
             onConfirm = onConfirmDelInvalid,
             onDismiss = onDismissDelInvalid
+        )
+    }
+    if (showVerifiedBuildConfirm) {
+        AlertDialog(
+            onDismissRequest = onDismissVerifiedBuild,
+            title = { Text(stringResource(R.string.healthy_build_verified_pool)) },
+            text = { Text(stringResource(R.string.healthy_build_verified_confirmation)) },
+            confirmButton = {
+                TextButton(onClick = onConfirmVerifiedBuild) {
+                    Text(stringResource(R.string.action_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissVerifiedBuild) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+    if (showManualVerifiedConfirm) {
+        AlertDialog(
+            onDismissRequest = onDismissManualVerified,
+            title = { Text(stringResource(R.string.healthy_manual_verified_test)) },
+            text = { Text(stringResource(R.string.healthy_manual_verified_confirmation)) },
+            confirmButton = {
+                TextButton(onClick = onConfirmManualVerified) {
+                    Text(stringResource(R.string.action_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissManualVerified) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
         )
     }
     showRemoveConfirm?.let { target ->
