@@ -39,7 +39,9 @@ enum class MainMoreMenuAction(@StringRes val labelRes: Int) {
     TestAll(R.string.title_ping_all_server),
     TestAllRealPing(R.string.title_real_ping_all_server),
     UpdateSubscriptions(R.string.title_sub_update),
-    UpdateSubscriptionsMore(R.string.title_sub_update_more)
+    UpdateSubscriptionsMore(R.string.title_sub_update_more),
+    BuildVerifiedPool(R.string.healthy_build_verified_pool),
+    ManualVerifiedTest(R.string.healthy_manual_verified_test)
 }
 
 internal enum class ServerMenuAction(
