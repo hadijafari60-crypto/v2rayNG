@@ -214,6 +214,7 @@ internal class VerifiedPoolCoordinator(context: Context) {
             duplicates.minWith(compareBy<Triple<String, ProfileItem, Long>>({ it.third }, { it.first }))
         }.sortedWith(compareBy<Triple<String, ProfileItem, Long>>({ it.third }, { it.first }))
             .take(HEALTHY_POOL_SIZE)
+        if (candidates.isEmpty()) return
 
         val profiles = LinkedHashMap<String, ProfileItem>()
         val delays = LinkedHashMap<String, Long>()
