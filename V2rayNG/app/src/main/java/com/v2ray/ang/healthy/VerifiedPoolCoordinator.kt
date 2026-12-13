@@ -119,7 +119,7 @@ internal class VerifiedPoolCoordinator(context: Context) {
         }
 
         val published = withContext(Dispatchers.IO) {
-            publish(staged.values.toList())
+            publish(staged.values.toList(), current.mapTo(HashSet()) { it.sourceGuid })
         }
         VerifiedPoolRunSummary(attempts, staged.size, published)
     }
@@ -158,7 +158,9 @@ internal class VerifiedPoolCoordinator(context: Context) {
             return@withLock VerifiedPoolRunSummary(attempts, 0, 0, refillRecommended = true)
         }
 
-        val published = withContext(Dispatchers.IO) { publish(staged) }
+        val published = withContext(Dispatchers.IO) {
+            publish(staged, candidates.take(attempts).mapTo(HashSet()) { it.sourceGuid })
+        }
         VerifiedPoolRunSummary(
             attempted = attempts,
             qualified = staged.size,
@@ -221,7 +223,10 @@ internal class VerifiedPoolCoordinator(context: Context) {
     private fun isEligibleProfile(profile: ProfileItem): Boolean =
         profile.configType != EConfigType.CUSTOM && !profile.configType.isComplexType()
 
-    private fun publish(candidates: List<VerifiedPoolCandidate>): Int {
+    private fun publish(
+        candidates: List<VerifiedPoolCandidate>,
+        attemptedGuids: Set<String>,
+    ): Int {
         val currentGuids = MmkvManager.decodeServerList(VERIFIED_GROUP_ID).distinct()
         val selectedGuid = MmkvManager.getSelectServer()
         val selectedIsInPool = selectedGuid != null && selectedGuid in currentGuids
@@ -234,10 +239,10 @@ internal class VerifiedPoolCoordinator(context: Context) {
                     targetGuid = selectedGuid,
                     profile = profile,
                     latencyMillis = info?.testDelayMillis ?: 0L,
-                    previousSpeedMbps = info?.downloadSpeedMbps ?: 0.0,
-                    previousStability = info?.downloadStability ?: 0.0,
-                    previousTtfbMillis = info?.downloadTtfbMillis ?: 0L,
-                    previousTestedAt = info?.downloadTestedAt ?: 0L,
+                    previousSpeedMbps = if (selectedGuid in attemptedGuids) 0.0 else info?.downloadSpeedMbps ?: 0.0,
+                    previousStability = if (selectedGuid in attemptedGuids) 0.0 else info?.downloadStability ?: 0.0,
+                    previousTtfbMillis = if (selectedGuid in attemptedGuids) 0L else info?.downloadTtfbMillis ?: 0L,
+                    previousTestedAt = if (selectedGuid in attemptedGuids) 0L else info?.downloadTestedAt ?: 0L,
                 )
             } else null
         } else null
