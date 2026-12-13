@@ -8,6 +8,7 @@ import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -253,6 +254,7 @@ internal class VerifiedPoolCoordinator(context: Context) {
                 HEALTHY_GROUP_ID,
                 SubscriptionItem(remarks = HEALTHY_GROUP_NAME, enabled = true),
             )
+            SettingsChangeManager.makeSetupGroupTab()
         }
         MmkvManager.saveServerProfiles(
             profiles = profiles,
@@ -348,6 +350,7 @@ internal class VerifiedPoolCoordinator(context: Context) {
                 VERIFIED_GROUP_ID,
                 SubscriptionItem(remarks = VERIFIED_GROUP_NAME, enabled = true),
             )
+            SettingsChangeManager.makeSetupGroupTab()
         }
 
         val profiles = LinkedHashMap<String, ProfileItem>()
