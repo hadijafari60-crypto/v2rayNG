@@ -239,10 +239,10 @@ internal class VerifiedPoolCoordinator(context: Context) {
                     targetGuid = selectedGuid,
                     profile = profile,
                     latencyMillis = info?.testDelayMillis ?: 0L,
-                    previousSpeedMbps = if (selectedGuid in attemptedGuids) 0.0 else info?.downloadSpeedMbps ?: 0.0,
-                    previousStability = if (selectedGuid in attemptedGuids) 0.0 else info?.downloadStability ?: 0.0,
-                    previousTtfbMillis = if (selectedGuid in attemptedGuids) 0L else info?.downloadTtfbMillis ?: 0L,
-                    previousTestedAt = if (selectedGuid in attemptedGuids) 0L else info?.downloadTestedAt ?: 0L,
+                    previousSpeedMbps = if (selectedGuid in attemptedGuids || !isEligibleProfile(profile)) 0.0 else info?.downloadSpeedMbps ?: 0.0,
+                    previousStability = if (selectedGuid in attemptedGuids || !isEligibleProfile(profile)) 0.0 else info?.downloadStability ?: 0.0,
+                    previousTtfbMillis = if (selectedGuid in attemptedGuids || !isEligibleProfile(profile)) 0L else info?.downloadTtfbMillis ?: 0L,
+                    previousTestedAt = if (selectedGuid in attemptedGuids || !isEligibleProfile(profile)) 0L else info?.downloadTestedAt ?: 0L,
                 )
             } else null
         } else null
