@@ -188,6 +188,8 @@ fun MainScreen(
                             MainMoreMenuAction.TestAllRealPing -> onAction(MainAction.TestRealAllServers)
                             MainMoreMenuAction.UpdateSubscriptions -> onAction(MainAction.UpdateSubscriptions)
                             MainMoreMenuAction.UpdateSubscriptionsMore -> showSubscriptionUpdateDialog = true
+                            MainMoreMenuAction.BuildVerifiedPool -> onAction(MainAction.BuildVerifiedPool)
+                            MainMoreMenuAction.ManualVerifiedTest -> onAction(MainAction.ManualVerifiedTest)
                         }
                     }
                 )
