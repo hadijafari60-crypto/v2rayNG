@@ -64,6 +64,11 @@ internal class VerifiedPoolCoordinator(context: Context) {
 
         val current = withContext(Dispatchers.IO) { readCurrentVerifiedCandidates() }
         val attemptedIdentities = current.mapTo(HashSet()) { it.profile.duplicateIdentity() }
+        val selectedGuid = withContext(Dispatchers.IO) { MmkvManager.getSelectServer() }
+        if (selectedGuid != null) {
+            withContext(Dispatchers.IO) { MmkvManager.decodeServerConfig(selectedGuid) }
+                ?.let { attemptedIdentities.add(it.duplicateIdentity()) }
+        }
         val staged = LinkedHashMap<String, VerifiedPoolCandidate>()
         var attempts = 0
 
