@@ -1,6 +1,6 @@
 package com.v2ray.ang.healthy
 
-/** Metrics used by the single approved ordering for the Verified pool and picker. */
+/** Metrics used by the current deterministic Verified ordering; precedence remains provisional. */
 internal data class VerifiedRankedServer(
     val guid: String,
     val averageSpeedMbps: Double,
@@ -15,7 +15,7 @@ internal data class VerifiedRankedServer(
             VerifiedDownloadQualification.isQualified(averageSpeedMbps, stability)
 }
 
-/** Deterministic order: throughput desc, stability desc, TTFB asc, latency asc, GUID asc. */
+/** Current deterministic order: throughput desc, stability desc, TTFB asc, latency asc, GUID asc. */
 internal object VerifiedRanking {
     private val comparator = compareByDescending<VerifiedRankedServer> { it.isQualified }
         .thenByDescending { it.averageSpeedMbps.takeIf { value -> value.isFinite() } ?: Double.NEGATIVE_INFINITY }
