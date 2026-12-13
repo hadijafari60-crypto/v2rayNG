@@ -29,6 +29,7 @@ import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.matchesPattern
 import com.v2ray.ang.extension.serializable
+import com.v2ray.ang.healthy.VerifiedPoolCoordinator
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
@@ -211,6 +212,8 @@ class MainViewModel(
 
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
+    private var verifiedPoolJob: Job? = null
+    private val verifiedPoolCoordinator by lazy { VerifiedPoolCoordinator(app) }
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
@@ -388,6 +391,8 @@ class MainViewModel(
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
             MainAction.TestAllServers -> testAllRealPing(true)
             MainAction.TestRealAllServers -> testAllRealPing()
+            MainAction.BuildVerifiedPool -> launchVerifiedPoolRun(manual = false)
+            MainAction.ManualVerifiedTest -> launchVerifiedPoolRun(manual = true)
             MainAction.RemoveAllServers -> removeAllServerAsync()
             MainAction.RemoveDuplicateServers -> removeDuplicateServerAsync()
             MainAction.RemoveInvalidServers -> removeInvalidServerAsync()
@@ -426,6 +431,49 @@ class MainViewModel(
             MainAction.LocateSelectedServer,
             is MainAction.EditServer -> {
                 // Handled by Activity via its onAction lambda
+            }
+        }
+    }
+
+    private fun launchVerifiedPoolRun(manual: Boolean, backgroundRefill: Boolean = false) {
+        if (verifiedPoolJob?.isActive == true) {
+            toast("A Verified pool operation is already running.")
+            return
+        }
+        verifiedPoolJob = viewModelScope.launch(ioDispatcher) {
+            var refillNeeded = false
+            try {
+                toast(
+                    if (backgroundRefill) "Refilling the Verified pool in the background."
+                    else if (manual) "Starting the manual Verified download test."
+                    else "Building the Verified pool."
+                )
+                val summary = if (manual) {
+                    verifiedPoolCoordinator.runManualDeepTest()
+                } else {
+                    verifiedPoolCoordinator.runAutomaticRefresh()
+                }
+                refillNeeded = manual && summary.refillRecommended
+                onAction(MainAction.RefreshGroups)
+                if (summary.attempted == 0) {
+                    toast("No eligible candidates were available. The existing pool was preserved.")
+                } else {
+                    toastSuccess(
+                        "Verified run finished: ${summary.qualified} qualified from " +
+                            "${summary.attempted} attempts; ${summary.published} published."
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "Verified pool operation failed", error)
+                toastError("Verified pool operation failed: ${error.message ?: error.javaClass.simpleName}")
+            } finally {
+                verifiedPoolJob = null
+                if (refillNeeded) {
+                    // The manual run has released the coordinator lock before this new run starts.
+                    launchVerifiedPoolRun(manual = false, backgroundRefill = true)
+                }
             }
         }
     }
