@@ -158,7 +158,8 @@ fun GroupPagerPage(
         mainViewModel.serverGroupState(groupId)
     }
     val groupState by groupStateFlow.collectAsStateWithLifecycle()
-    val canReorder = groupState.canReorder(groupId, searchQuery)
+    val canReorder = groupState.canReorder(groupId, searchQuery) && groupId != VERIFIED_GROUP_ID
+    val visibleRows = if (groupId == VERIFIED_GROUP_ID) groupState.rows.take(5) else groupState.rows
     val groupLocateTarget = locateTarget?.takeIf { it.groupId == groupId }
     val actions = remember(
         onSelectServer,
@@ -177,7 +178,7 @@ fun GroupPagerPage(
     }
 
     ServerListPage(
-        rows = groupState.rows,
+        rows = visibleRows,
         selectedGuid = selectedGuid,
         locateTarget = groupLocateTarget,
         canReorder = canReorder,
@@ -190,6 +191,8 @@ fun GroupPagerPage(
         contentPadding = contentPadding
     )
 }
+
+private const val VERIFIED_GROUP_ID = "verified_pool_group"
 
 private class ServerRowActions(
     val select: (String) -> Unit,
