@@ -60,6 +60,7 @@ internal class VerifiedPoolCoordinator(context: Context) {
 
     suspend fun runAutomaticRefresh(): VerifiedPoolRunSummary = operationMutex.withLock {
         requireValidatedUnderlyingInternet()
+        withContext(Dispatchers.IO) { syncHealthyPoolFromKnownResults() }
 
         val current = withContext(Dispatchers.IO) { readCurrentVerifiedCandidates() }
         val attemptedIdentities = current.mapTo(HashSet()) { it.profile.duplicateIdentity() }
@@ -183,6 +184,80 @@ internal class VerifiedPoolCoordinator(context: Context) {
         if (!valid) throw IOException("Validated underlying internet is unavailable")
     }
 
+    /**
+     * Rebuilds the bounded Healthy discovery group from profiles with a previously successful
+     * latency result. It does not claim to perform new latency probes.
+     */
+    private fun syncHealthyPoolFromKnownResults() {
+        val existingGuids = MmkvManager.decodeServerList(HEALTHY_GROUP_ID).distinct()
+        val existingByIdentity = existingGuids.mapNotNull { guid ->
+            MmkvManager.decodeServerConfig(guid)?.let { it.duplicateIdentity() to guid }
+        }.toMap()
+        val selectedGuid = MmkvManager.getSelectServer()
+        val selectedExisting = selectedGuid?.takeIf { it in existingGuids }?.let { guid ->
+            MmkvManager.decodeServerConfig(guid)?.let { profile ->
+                val info = MmkvManager.decodeServerAffiliationInfo(guid)
+                Triple(guid, profile, info?.testDelayMillis ?: 0L)
+            }
+        }
+
+        val candidates = MmkvManager.decodeAllServerList().distinct().mapNotNull { guid ->
+            val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
+            if (profile.subscriptionId == HEALTHY_GROUP_ID ||
+                profile.subscriptionId == VERIFIED_GROUP_ID ||
+                !isEligibleProfile(profile)
+            ) return@mapNotNull null
+            val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+            if (delay <= 0L) return@mapNotNull null
+            Triple(guid, profile, delay)
+        }.groupBy { it.second.duplicateIdentity() }.values.map { duplicates ->
+            duplicates.minWith(compareBy<Triple<String, ProfileItem, Long>>({ it.third }, { it.first }))
+        }.sortedWith(compareBy<Triple<String, ProfileItem, Long>>({ it.third }, { it.first }))
+            .take(HEALTHY_POOL_SIZE)
+
+        val profiles = LinkedHashMap<String, ProfileItem>()
+        val delays = LinkedHashMap<String, Long>()
+        val orderedGuids = ArrayList<String>()
+        candidates.forEach { (sourceGuid, profile, delay) ->
+            val targetGuid = existingByIdentity[profile.duplicateIdentity()] ?: Utils.getUuid()
+            profiles[targetGuid] = profile.copy(
+                subscriptionId = HEALTHY_GROUP_ID,
+                addedTime = if (targetGuid == sourceGuid) profile.addedTime else System.currentTimeMillis(),
+            )
+            delays[targetGuid] = delay
+            orderedGuids += targetGuid
+        }
+
+        selectedExisting?.let { (guid, profile, delay) ->
+            if (guid !in profiles) {
+                if (profiles.size >= HEALTHY_POOL_SIZE) {
+                    val removed = orderedGuids.removeAt(orderedGuids.lastIndex)
+                    profiles.remove(removed)
+                    delays.remove(removed)
+                }
+                profiles[guid] = profile
+                delays[guid] = delay
+                orderedGuids += guid
+            }
+        }
+
+        if (profiles.isEmpty()) return
+        if (MmkvManager.decodeSubscription(HEALTHY_GROUP_ID) == null) {
+            MmkvManager.encodeSubscription(
+                HEALTHY_GROUP_ID,
+                SubscriptionItem(remarks = HEALTHY_GROUP_NAME, enabled = true),
+            )
+        }
+        MmkvManager.saveServerProfiles(
+            profiles = profiles,
+            rawConfigs = emptyMap(),
+            subscriptionId = HEALTHY_GROUP_ID,
+            append = false,
+        )
+        delays.forEach { (guid, delay) -> MmkvManager.encodeServerTestDelayMillis(guid, delay) }
+        MmkvManager.encodeServerList(orderedGuids, HEALTHY_GROUP_ID)
+    }
+
     private fun readCurrentVerifiedCandidates(): List<VerifiedPoolCandidate> {
         return MmkvManager.decodeServerList(VERIFIED_GROUP_ID).distinct().mapNotNull { guid ->
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
@@ -300,5 +375,7 @@ internal class VerifiedPoolCoordinator(context: Context) {
         const val HEALTHY_GROUP_ID = "healthy_pool_group"
         const val VERIFIED_GROUP_ID = "verified_pool_group"
         const val VERIFIED_GROUP_NAME = "Verified"
+        const val HEALTHY_GROUP_NAME = "Healthy"
+        const val HEALTHY_POOL_SIZE = 50
     }
 }
