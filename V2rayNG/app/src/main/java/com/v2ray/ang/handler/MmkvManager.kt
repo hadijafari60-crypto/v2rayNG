@@ -501,6 +501,27 @@ object MmkvManager {
     }
 
     /**
+     * Stores a successful Verified download measurement without changing latency data.
+     */
+    fun encodeServerDownloadResult(
+        guid: String,
+        speedMbps: Double,
+        stability: Double,
+        ttfbMillis: Long,
+        testedAt: Long,
+    ) {
+        if (guid.isBlank() || !speedMbps.isFinite() || speedMbps <= 0.0 ||
+            !stability.isFinite() || stability !in 0.0..1.0
+        ) return
+        val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
+        aff.downloadSpeedMbps = speedMbps
+        aff.downloadStability = stability
+        aff.downloadTtfbMillis = ttfbMillis.coerceAtLeast(0L)
+        aff.downloadTestedAt = testedAt.coerceAtLeast(0L)
+        serverAffStorage.encode(guid, JsonUtil.toJson(aff))
+    }
+
+    /**
      * Clears all test delay results.
      *
      * @param keys The list of server GUIDs.
