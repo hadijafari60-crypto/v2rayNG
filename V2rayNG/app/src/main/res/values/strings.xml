@@ -600,4 +600,6 @@
     <string name="action_more">More</string>
     <string name="action_clear">Clear</string>
     <string name="connection_connected_tv">Connected</string>
+    <string name="healthy_build_verified_pool">Build / refresh Verified pool</string>
+    <string name="healthy_manual_verified_test">Manual Verified download test</string>
 </resources>
