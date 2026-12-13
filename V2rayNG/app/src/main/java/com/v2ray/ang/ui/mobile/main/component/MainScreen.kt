@@ -65,6 +65,8 @@ fun MainScreen(
     var showDelAllConfirm by remember { mutableStateOf(false) }
     var showDelDuplicateConfirm by remember { mutableStateOf(false) }
     var showDelInvalidConfirm by remember { mutableStateOf(false) }
+    var showVerifiedBuildConfirm by remember { mutableStateOf(false) }
+    var showManualVerifiedConfirm by remember { mutableStateOf(false) }
     var showSubscriptionUpdateDialog by remember { mutableStateOf(false) }
     var showRemoveConfirm by rememberSaveable(stateSaver = ServerDeleteTarget.Saver) {
         mutableStateOf<ServerDeleteTarget?>(null)
@@ -120,7 +122,19 @@ fun MainScreen(
         onConfirmDelInvalid = { showDelInvalidConfirm = false; onAction(MainAction.RemoveInvalidServers) },
         showRemoveConfirm = showRemoveConfirm,
         onDismissRemove = { showRemoveConfirm = null },
-        onConfirmRemove = { guid -> showRemoveConfirm = null; onAction(MainAction.RemoveServer(guid)) }
+        onConfirmRemove = { guid -> showRemoveConfirm = null; onAction(MainAction.RemoveServer(guid)) },
+        showVerifiedBuildConfirm = showVerifiedBuildConfirm,
+        onDismissVerifiedBuild = { showVerifiedBuildConfirm = false },
+        onConfirmVerifiedBuild = {
+            showVerifiedBuildConfirm = false
+            onAction(MainAction.BuildVerifiedPool)
+        },
+        showManualVerifiedConfirm = showManualVerifiedConfirm,
+        onDismissManualVerified = { showManualVerifiedConfirm = false },
+        onConfirmManualVerified = {
+            showManualVerifiedConfirm = false
+            onAction(MainAction.ManualVerifiedTest)
+        }
     )
 
     if (shareTarget != null) {
@@ -188,8 +202,8 @@ fun MainScreen(
                             MainMoreMenuAction.TestAllRealPing -> onAction(MainAction.TestRealAllServers)
                             MainMoreMenuAction.UpdateSubscriptions -> onAction(MainAction.UpdateSubscriptions)
                             MainMoreMenuAction.UpdateSubscriptionsMore -> showSubscriptionUpdateDialog = true
-                            MainMoreMenuAction.BuildVerifiedPool -> onAction(MainAction.BuildVerifiedPool)
-                            MainMoreMenuAction.ManualVerifiedTest -> onAction(MainAction.ManualVerifiedTest)
+                            MainMoreMenuAction.BuildVerifiedPool -> showVerifiedBuildConfirm = true
+                            MainMoreMenuAction.ManualVerifiedTest -> showManualVerifiedConfirm = true
                         }
                     }
                 )
