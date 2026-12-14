@@ -287,13 +287,14 @@ internal class VerifiedPoolCoordinator(context: Context) {
     internal fun failoverCandidates(currentGuid: String): VerifiedFailoverCandidates {
         val ranked = readCurrentVerifiedCandidates()
             .map { it.ranked() }
-            .filter { it.guid != currentGuid && it.isQualified }
+            .filter { it.isQualified }
             .let(VerifiedRanking::sort)
             .map { it.guid }
         return VerifiedFailoverCandidates(
-            picker = ranked.take(VerifiedFailoverPolicy.PICKER_SIZE),
+            picker = ranked.take(VerifiedFailoverPolicy.PICKER_SIZE).filter { it != currentGuid },
             backups = ranked.drop(VerifiedFailoverPolicy.PICKER_SIZE)
-                .take(VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE - VerifiedFailoverPolicy.PICKER_SIZE),
+                .take(VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE - VerifiedFailoverPolicy.PICKER_SIZE)
+                .filter { it != currentGuid },
         )
     }
 
