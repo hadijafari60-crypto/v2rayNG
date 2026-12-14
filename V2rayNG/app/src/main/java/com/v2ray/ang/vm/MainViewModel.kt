@@ -1231,7 +1231,7 @@ class MainViewModel(
 
     // ---------- Running state ----------
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
-        if (running) startVerifiedGuard() else stopVerifiedGuard()
+        if (!running) stopVerifiedGuard()
         if (!running || clearTestingText) testRequests.invalidateCurrent()
         _uiState.update { state ->
             state.copy(
@@ -1241,6 +1241,7 @@ class MainViewModel(
                 else if (running) MainStatus.Connected else MainStatus.Disconnected
             )
         }
+        if (running) startVerifiedGuard()
     }
 
     override fun onCleared() {
