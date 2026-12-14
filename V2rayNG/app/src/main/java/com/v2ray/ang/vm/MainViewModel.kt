@@ -755,7 +755,10 @@ class MainViewModel(
                 setLoading(loading)
                 if (loading) maintenanceOperations.incrementAndGet()
                 else maintenanceOperations.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
-                if (loading) cancelActiveGuardProbe()
+                if (loading) {
+                    cancelActiveGuardProbe()
+                    verifiedPoolJob?.cancel()
+                }
             },
             onUpdated = {
                 onAction(MainAction.RefreshGroups)
