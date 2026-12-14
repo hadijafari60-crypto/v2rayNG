@@ -266,6 +266,12 @@ internal class VerifiedPoolCoordinator(context: Context) {
         MmkvManager.encodeServerList(orderedGuids, HEALTHY_GROUP_ID)
     }
 
+    internal fun isVerifiedGuid(guid: String): Boolean =
+        guid in MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
+
+    internal suspend fun hasValidatedUnderlyingInternet(): Boolean =
+        runCatching { requireValidatedUnderlyingInternet(); true }.getOrDefault(false)
+
     /**
      * Returns only qualified Verified candidates in failover order. The first five are picker
      * entries; the remainder are backups and must not be used until the picker is exhausted.
