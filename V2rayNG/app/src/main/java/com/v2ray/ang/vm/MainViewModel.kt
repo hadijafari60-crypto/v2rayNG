@@ -1117,8 +1117,8 @@ class MainViewModel(
             while (true) {
                 val activeGuid = uiState.value.selectedGuid
                 if (!uiState.value.isRunning || activeGuid.isNullOrBlank() ||
-                    !verifiedPoolCoordinator.isVerifiedGuid(activeGuid) ||
-                    verifiedPoolJob?.isActive == true || testRequests.isTesting
+                    !withContext(ioDispatcher) { verifiedPoolCoordinator.isVerifiedGuid(activeGuid) } ||
+                    verifiedPoolJob?.isActive == true || testRequests.isTesting || uiState.value.isTesting
                 ) {
                     coroutineDelay(GUARD_INTERVAL_MILLIS)
                     continue
@@ -1141,7 +1141,7 @@ class MainViewModel(
                     is VerifiedGuardDecision.RetryAfter -> {
                         coroutineDelay(firstDecision.delayMillis)
                         if (!uiState.value.isRunning || uiState.value.selectedGuid != activeGuid) continue
-                        if (verifiedPoolJob?.isActive == true || testRequests.isTesting) continue
+                        if (verifiedPoolJob?.isActive == true || testRequests.isTesting || uiState.value.isTesting) continue
                         val secondResult = requestVerifiedGuardProbe()
                         if (secondResult == null) continue
                         val decision = verifiedGuardPolicy.onProbeResult(
@@ -1211,6 +1211,7 @@ class MainViewModel(
 
     // ---------- Running state ----------
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
+        if (running) startVerifiedGuard() else stopVerifiedGuard()
         if (!running || clearTestingText) testRequests.invalidateCurrent()
         _uiState.update { state ->
             state.copy(
