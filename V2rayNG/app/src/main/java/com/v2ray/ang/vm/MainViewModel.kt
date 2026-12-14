@@ -230,16 +230,24 @@ class MainViewModel(
      * Serializes profile-store maintenance against Guard probes and Verified pool publication.
      * The counter supports overlapping maintenance tasks without prematurely reopening the gate.
      */
-    private fun launchMaintenance(block: suspend CoroutineScope.() -> Unit) {
+    private fun beginMaintenance() {
         if (maintenanceOperations.incrementAndGet() == 1) {
             cancelActiveGuardProbe()
             verifiedPoolJob?.cancel()
         }
+    }
+
+    private fun endMaintenance() {
+        maintenanceOperations.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+    }
+
+    private fun launchMaintenance(block: suspend CoroutineScope.() -> Unit) {
+        beginMaintenance()
         launchLoading {
             try {
                 block()
             } finally {
-                maintenanceOperations.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+                endMaintenance()
             }
         }
     }
@@ -995,9 +1003,11 @@ class MainViewModel(
             toast(R.string.toast_action_not_allowed)
             return
         }
-        viewModelScope.launch(ioDispatcher) {
-            removeServer(guid)
-            cacheMutex.withLock { groupDataCache.clear() }
+        launchMaintenance {
+            withContext(ioDispatcher) {
+                removeServer(guid)
+                cacheMutex.withLock { groupDataCache.clear() }
+            }
             setupGroupTab(forceRefresh = true).join()
         }
     }
@@ -1010,9 +1020,11 @@ class MainViewModel(
         groupFlow.value = current.moveServer(action.fromGuid, action.toGuid) ?: return
         // Keep immediate D-pad feedback, but apply queued moves by GUID to the stored index.
         val previousPersistenceJob = serverOrderPersistenceJobs[groupId]
+        beginMaintenance()
         serverOrderPersistenceJobs[groupId] = viewModelScope.launch {
-            previousPersistenceJob?.join()
-            val saved = withContext(ioDispatcher) {
+            try {
+                previousPersistenceJob?.join()
+                val saved = withContext(ioDispatcher) {
                 try {
                     val order = moveServerInGroup(groupId, action.fromGuid, action.toGuid)
                     cacheMutex.withLock {
@@ -1029,9 +1041,12 @@ class MainViewModel(
                     false
                 }
             }
-            if (serverOrderPersistenceJobs[groupId] == coroutineContext[Job]) {
-                serverOrderPersistenceJobs.remove(groupId)
-                if (!saved) setupGroupTab(forceRefresh = true)
+                if (serverOrderPersistenceJobs[groupId] == coroutineContext[Job]) {
+                    serverOrderPersistenceJobs.remove(groupId)
+                    if (!saved) setupGroupTab(forceRefresh = true)
+                }
+            } finally {
+                endMaintenance()
             }
         }
     }
