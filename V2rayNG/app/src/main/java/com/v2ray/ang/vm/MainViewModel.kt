@@ -458,6 +458,7 @@ class MainViewModel(
             toast("A Verified pool operation is already running.")
             return
         }
+        cancelActiveGuardProbe()
         verifiedPoolJob = viewModelScope.launch(ioDispatcher) {
             var refillNeeded = false
             try {
@@ -1018,6 +1019,7 @@ class MainViewModel(
     }
 
     fun testAllRealPing(onlyTcp: Boolean = false) {
+        cancelActiveGuardProbe()
         cancelAllPing()
         val groupId = uiState.value.selectedGroupId
         val servers = currentServers()
@@ -1075,6 +1077,7 @@ class MainViewModel(
 
     fun testCurrentServerRealPing() {
         if (!uiState.value.isRunning) return
+        cancelActiveGuardProbe()
         _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
         testCurrentServerRealPingService("")
     }
@@ -1169,6 +1172,14 @@ class MainViewModel(
         verifiedGuardProbeRequests.values.forEach { it.cancel() }
         verifiedGuardProbeRequests.clear()
         verifiedGuardPolicy.onManualSelectionChanged()
+    }
+
+    private fun cancelActiveGuardProbe() {
+        verifiedGuardProbeRequests.entries.toList().forEach { (requestId, response) ->
+            if (verifiedGuardProbeRequests.remove(requestId, response)) {
+                response.complete(null)
+            }
+        }
     }
 
     private suspend fun requestVerifiedGuardProbe(): ConnectionTestResult? {
