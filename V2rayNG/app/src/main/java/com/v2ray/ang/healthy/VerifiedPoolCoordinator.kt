@@ -266,6 +266,23 @@ internal class VerifiedPoolCoordinator(context: Context) {
         MmkvManager.encodeServerList(orderedGuids, HEALTHY_GROUP_ID)
     }
 
+    /**
+     * Returns only qualified Verified candidates in failover order. The first five are picker
+     * entries; the remainder are backups and must not be used until the picker is exhausted.
+     */
+    internal fun failoverCandidates(currentGuid: String): VerifiedFailoverCandidates {
+        val ranked = readCurrentVerifiedCandidates()
+            .map { it.ranked() }
+            .filter { it.guid != currentGuid && it.isQualified }
+            .let(VerifiedRanking::sort)
+            .map { it.guid }
+        return VerifiedFailoverCandidates(
+            picker = ranked.take(VerifiedFailoverPolicy.PICKER_SIZE),
+            backups = ranked.drop(VerifiedFailoverPolicy.PICKER_SIZE)
+                .take(VerifiedDownloadRunPolicy.VERIFIED_POOL_SIZE - VerifiedFailoverPolicy.PICKER_SIZE),
+        )
+    }
+
     private fun readCurrentVerifiedCandidates(): List<VerifiedPoolCandidate> {
         return MmkvManager.decodeServerList(VERIFIED_GROUP_ID).distinct().mapNotNull { guid ->
             val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapNotNull null
