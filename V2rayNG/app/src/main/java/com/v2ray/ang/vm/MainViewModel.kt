@@ -72,6 +72,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.PatternSyntaxException
 
 internal fun locateProfileGroupId(subscriptionId: String, groups: List<GroupMapItem>): String? {
@@ -221,6 +222,8 @@ class MainViewModel(
     private var verifiedGuardJob: Job? = null
     private val verifiedGuardPolicy = VerifiedFailoverPolicy()
     private val verifiedGuardProbeRequests = ConcurrentHashMap<String, CompletableDeferred<ConnectionTestResult?>>()
+    // Blocks Verified work while subscription/profile maintenance mutates the backing store.
+    private val maintenanceOperations = AtomicInteger(0)
     private val verifiedPoolCoordinator by lazy { VerifiedPoolCoordinator(app) }
 
     private val initialPageReady = CompletableDeferred<Unit>()
@@ -454,6 +457,10 @@ class MainViewModel(
     }
 
     private fun launchVerifiedPoolRun(manual: Boolean, backgroundRefill: Boolean = false) {
+        if (maintenanceOperations.get() > 0) {
+            toast("Verified operations are paused while server maintenance is running.")
+            return
+        }
         if (verifiedPoolJob?.isActive == true) {
             toast("A Verified pool operation is already running.")
             return
@@ -504,7 +511,12 @@ class MainViewModel(
                 initialPageReady.await()
                 delay(32)
                 initAssets()
-                syncSubscriptions()
+                maintenanceOperations.incrementAndGet()
+                try {
+                    syncSubscriptions()
+                } finally {
+                    maintenanceOperations.decrementAndGet()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -739,7 +751,12 @@ class MainViewModel(
     fun updateSubscriptionsOnly(subId: String? = null) {
         SubscriptionUpdateViewModel(app).updateSubscriptionsOnly(
             subId = subId,
-            onLoadingStateChanged = { loading -> setLoading(loading) },
+            onLoadingStateChanged = { loading ->
+                setLoading(loading)
+                if (loading) maintenanceOperations.incrementAndGet()
+                else maintenanceOperations.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+                if (loading) cancelActiveGuardProbe()
+            },
             onUpdated = {
                 onAction(MainAction.RefreshGroups)
                 refreshSelectedGuid()
@@ -1121,7 +1138,7 @@ class MainViewModel(
                 val activeGuid = uiState.value.selectedGuid
                 if (!uiState.value.isRunning || activeGuid.isNullOrBlank() ||
                     !withContext(ioDispatcher) { verifiedPoolCoordinator.isVerifiedGuid(activeGuid) } ||
-                    verifiedPoolJob?.isActive == true || testRequests.isTesting || uiState.value.isTesting
+                    maintenanceOperations.get() > 0 || verifiedPoolJob?.isActive == true || testRequests.isTesting || uiState.value.isTesting
                 ) {
                     coroutineDelay(GUARD_INTERVAL_MILLIS)
                     continue
@@ -1145,7 +1162,7 @@ class MainViewModel(
                     is VerifiedGuardDecision.RetryAfter -> {
                         coroutineDelay(firstDecision.delayMillis)
                         if (!uiState.value.isRunning || uiState.value.selectedGuid != activeGuid) continue
-                        if (verifiedPoolJob?.isActive == true || testRequests.isTesting || uiState.value.isTesting) continue
+                        if (maintenanceOperations.get() > 0 || verifiedPoolJob?.isActive == true || testRequests.isTesting || uiState.value.isTesting) continue
                         val secondResult = requestVerifiedGuardProbe()
                         if (!uiState.value.isRunning || uiState.value.selectedGuid != activeGuid) continue
                         if (secondResult == null) continue
