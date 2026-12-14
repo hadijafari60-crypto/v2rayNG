@@ -23,6 +23,7 @@ internal sealed interface VerifiedGuardDecision {
  */
 internal class VerifiedFailoverPolicy {
     private var pendingFailureGuid: String? = null
+    private val failedGuids = linkedSetOf<String>()
     private var backupFallbackNotified = false
 
     fun onProbeResult(
@@ -33,6 +34,7 @@ internal class VerifiedFailoverPolicy {
     ): VerifiedGuardDecision {
         if (succeeded) {
             if (pendingFailureGuid == activeGuid) pendingFailureGuid = null
+            failedGuids.remove(activeGuid)
             return VerifiedGuardDecision.NoAction
         }
 
@@ -45,13 +47,14 @@ internal class VerifiedFailoverPolicy {
             return VerifiedGuardDecision.AwaitValidatedInternet
         }
 
-        val nextPicker = candidates.picker.firstOrNull { it != activeGuid }
+        pendingFailureGuid = null
+        failedGuids += activeGuid
+        val nextPicker = candidates.picker.firstOrNull { it !in failedGuids }
         if (nextPicker != null) {
-            pendingFailureGuid = null
             return VerifiedGuardDecision.SwitchServer(nextPicker)
         }
 
-        val firstBackup = candidates.backups.firstOrNull { it != activeGuid }
+        val firstBackup = candidates.backups.firstOrNull { it !in failedGuids }
         if (firstBackup != null) {
             pendingFailureGuid = null
             val notify = !backupFallbackNotified
@@ -64,6 +67,8 @@ internal class VerifiedFailoverPolicy {
 
     fun onManualSelectionChanged() {
         pendingFailureGuid = null
+        failedGuids.clear()
+        backupFallbackNotified = false
     }
 
     companion object {
