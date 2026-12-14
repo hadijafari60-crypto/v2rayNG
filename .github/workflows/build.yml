@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build unsigned release APKs
+    name: Build arm64 Play Store release APK
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -78,13 +78,13 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
           chmod +x gradlew
           ./gradlew --no-daemon licenseFdroidReleaseReport -PNDK_VERSION="${NDK_VERSION}"
-          ./gradlew --no-daemon assembleRelease -PNDK_VERSION="${NDK_VERSION}"
+          ./gradlew --no-daemon assemblePlaystoreRelease -PNDK_VERSION="${NDK_VERSION}" -PABI_FILTERS=arm64-v8a
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: v2rayNG-release-apks
-          path: V2rayNG/app/build/outputs/apk/**/release/*.apk
+          name: v2rayNG-arm64-v8a
+          path: V2rayNG/app/build/outputs/apk/playstore/release/*arm64-v8a.apk
           if-no-files-found: error
           retention-days: 14
