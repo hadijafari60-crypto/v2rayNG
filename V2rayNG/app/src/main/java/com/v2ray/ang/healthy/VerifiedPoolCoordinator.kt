@@ -269,8 +269,16 @@ internal class VerifiedPoolCoordinator(context: Context) {
     internal fun isVerifiedGuid(guid: String): Boolean =
         guid in MmkvManager.decodeServerList(VERIFIED_GROUP_ID)
 
-    internal suspend fun hasValidatedUnderlyingInternet(): Boolean =
-        runCatching { requireValidatedUnderlyingInternet(); true }.getOrDefault(false)
+    internal suspend fun hasValidatedUnderlyingInternet(): Boolean = withContext(Dispatchers.IO) {
+        val manager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return@withContext false
+        manager.allNetworks.any { network ->
+            val capabilities = manager.getNetworkCapabilities(network) ?: return@any false
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
+    }
 
     /**
      * Returns only qualified Verified candidates in failover order. The first five are picker
