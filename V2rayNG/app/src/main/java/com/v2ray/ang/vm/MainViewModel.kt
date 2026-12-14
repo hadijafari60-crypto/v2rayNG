@@ -1125,6 +1125,7 @@ class MainViewModel(
                 }
 
                 val firstResult = requestVerifiedGuardProbe()
+                if (!uiState.value.isRunning || uiState.value.selectedGuid != activeGuid) continue
                 if (firstResult == null) {
                     coroutineDelay(GUARD_INTERVAL_MILLIS)
                     continue
@@ -1143,6 +1144,7 @@ class MainViewModel(
                         if (!uiState.value.isRunning || uiState.value.selectedGuid != activeGuid) continue
                         if (verifiedPoolJob?.isActive == true || testRequests.isTesting || uiState.value.isTesting) continue
                         val secondResult = requestVerifiedGuardProbe()
+                        if (!uiState.value.isRunning || uiState.value.selectedGuid != activeGuid) continue
                         if (secondResult == null) continue
                         val decision = verifiedGuardPolicy.onProbeResult(
                             activeGuid = activeGuid,
@@ -1179,7 +1181,12 @@ class MainViewModel(
             }
         }
         return try {
-            withTimeoutOrNull(GUARD_PROBE_TIMEOUT_MILLIS) { response.await() }
+            val result = withTimeoutOrNull(GUARD_PROBE_TIMEOUT_MILLIS) { response.await() }
+            if (result == null && !response.isCompleted) {
+                ConnectionTestResult(-1L, "Guard probe timed out")
+            } else {
+                result
+            }
         } finally {
             verifiedGuardProbeRequests.remove(requestId)
         }
