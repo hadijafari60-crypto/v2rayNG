@@ -29,7 +29,10 @@ import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.matchesPattern
 import com.v2ray.ang.extension.serializable
+import com.v2ray.ang.healthy.VerifiedFailoverPolicy
+import com.v2ray.ang.healthy.VerifiedGuardDecision
 import com.v2ray.ang.healthy.VerifiedPoolCoordinator
+import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
@@ -63,6 +66,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay as coroutineDelay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -213,6 +218,9 @@ class MainViewModel(
     private val testRequests = MainTestRequests()
     private var bulkTestJob: Job? = null
     private var verifiedPoolJob: Job? = null
+    private var verifiedGuardJob: Job? = null
+    private val verifiedGuardPolicy = VerifiedFailoverPolicy()
+    private val verifiedGuardProbeRequests = ConcurrentHashMap<String, CompletableDeferred<ConnectionTestResult?>>()
     private val verifiedPoolCoordinator by lazy { VerifiedPoolCoordinator(app) }
 
     private val initialPageReady = CompletableDeferred<Unit>()
@@ -236,8 +244,14 @@ class MainViewModel(
 
     private fun handleServiceEvent(event: MainServiceEvent) {
         when (event) {
-            MainServiceEvent.StateRunning -> updateRunningState(true, clearTestingText = false)
-            MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
+            MainServiceEvent.StateRunning -> {
+                updateRunningState(true, clearTestingText = false)
+                startVerifiedGuard()
+            }
+            MainServiceEvent.StateNotRunning -> {
+                stopVerifiedGuard()
+                updateRunningState(false, clearTestingText = false)
+            }
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
                 updateRunningState(true)
@@ -252,9 +266,13 @@ class MainViewModel(
                 updateRunningState(false)
             }
 
-            MainServiceEvent.StateStopSuccess -> updateRunningState(false)
+            MainServiceEvent.StateStopSuccess -> {
+                stopVerifiedGuard()
+                updateRunningState(false)
+            }
             is MainServiceEvent.MeasureDelayResult -> {
-                if (!uiState.value.isRunning) return
+                verifiedGuardProbeRequests.remove(event.requestId)?.complete(event.result)
+                if (!uiState.value.isRunning || event.requestId.isNotEmpty()) return
                 _uiState.update { it.copy(isTesting = false, status = MainStatus.ConnectionTest(event.result)) }
             }
 
@@ -281,7 +299,7 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureDelayCancelled -> {
-                //if (testRequests.completeCurrent(event.requestId)) resetTestStatus()
+                verifiedGuardProbeRequests.remove(event.requestId)?.complete(null)
             }
 
             is MainServiceEvent.MeasureConfigCancelled -> {
@@ -604,6 +622,7 @@ class MainViewModel(
     }
 
     fun setupGroupTab(forceRefresh: Boolean = false): Job {
+        stopVerifiedGuard()
         setupGroupJob?.cancel()
         preloadJob?.cancel()
         selectedGroupLoadJob?.cancel()
@@ -922,6 +941,7 @@ class MainViewModel(
     }
 
     fun updateSelectedGuid(guid: String) {
+        verifiedGuardPolicy.onManualSelectionChanged()
         setSelectServer(guid)
         _uiState.update { it.copy(selectedGuid = guid) }
     }
@@ -1090,6 +1110,105 @@ class MainViewModel(
         }
     }
 
+    // ---------- Verified Guard ----------
+    private fun startVerifiedGuard() {
+        if (verifiedGuardJob?.isActive == true) return
+        verifiedGuardJob = viewModelScope.launch {
+            while (true) {
+                val activeGuid = uiState.value.selectedGuid
+                if (!uiState.value.isRunning || activeGuid.isNullOrBlank() ||
+                    !verifiedPoolCoordinator.isVerifiedGuid(activeGuid) ||
+                    verifiedPoolJob?.isActive == true || testRequests.isTesting
+                ) {
+                    coroutineDelay(GUARD_INTERVAL_MILLIS)
+                    continue
+                }
+
+                val firstResult = requestVerifiedGuardProbe()
+                if (firstResult == null) {
+                    coroutineDelay(GUARD_INTERVAL_MILLIS)
+                    continue
+                }
+                val firstDecision = verifiedGuardPolicy.onProbeResult(
+                    activeGuid = activeGuid,
+                    succeeded = firstResult.isSuccessfulGuardProbe(),
+                    validatedUnderlyingInternet = verifiedPoolCoordinator.hasValidatedUnderlyingInternet(),
+                    candidates = withContext(ioDispatcher) {
+                        verifiedPoolCoordinator.failoverCandidates(activeGuid)
+                    },
+                )
+                when (firstDecision) {
+                    is VerifiedGuardDecision.RetryAfter -> {
+                        coroutineDelay(firstDecision.delayMillis)
+                        if (!uiState.value.isRunning || uiState.value.selectedGuid != activeGuid) continue
+                        if (verifiedPoolJob?.isActive == true || testRequests.isTesting) continue
+                        val secondResult = requestVerifiedGuardProbe()
+                        if (secondResult == null) continue
+                        val decision = verifiedGuardPolicy.onProbeResult(
+                            activeGuid = activeGuid,
+                            succeeded = secondResult.isSuccessfulGuardProbe(),
+                            validatedUnderlyingInternet = verifiedPoolCoordinator.hasValidatedUnderlyingInternet(),
+                            candidates = withContext(ioDispatcher) {
+                                verifiedPoolCoordinator.failoverCandidates(activeGuid)
+                            },
+                        )
+                        applyVerifiedGuardDecision(activeGuid, decision)
+                    }
+                    else -> applyVerifiedGuardDecision(activeGuid, firstDecision)
+                }
+                coroutineDelay(GUARD_INTERVAL_MILLIS)
+            }
+        }
+    }
+
+    private fun stopVerifiedGuard() {
+        verifiedGuardJob?.cancel()
+        verifiedGuardJob = null
+        verifiedGuardProbeRequests.values.forEach { it.cancel() }
+        verifiedGuardProbeRequests.clear()
+        verifiedGuardPolicy.onManualSelectionChanged()
+    }
+
+    private suspend fun requestVerifiedGuardProbe(): ConnectionTestResult? {
+        val requestId = java.util.UUID.randomUUID().toString()
+        val response = CompletableDeferred<ConnectionTestResult?>()
+        verifiedGuardProbeRequests[requestId] = response
+        MessageHelper.sendMsg2ServiceForResult(app, AppConfig.MSG_MEASURE_DELAY, requestId) { handled ->
+            if (!handled) {
+                verifiedGuardProbeRequests.remove(requestId)?.complete(null)
+            }
+        }
+        return try {
+            withTimeoutOrNull(GUARD_PROBE_TIMEOUT_MILLIS) { response.await() }
+        } finally {
+            verifiedGuardProbeRequests.remove(requestId)
+        }
+    }
+
+    private fun applyVerifiedGuardDecision(
+        failedGuid: String,
+        decision: VerifiedGuardDecision,
+    ) {
+        when (decision) {
+            VerifiedGuardDecision.NoAction,
+            is VerifiedGuardDecision.RetryAfter,
+            VerifiedGuardDecision.AwaitValidatedInternet -> Unit
+            is VerifiedGuardDecision.SwitchServer -> {
+                if (!uiState.value.isRunning || uiState.value.selectedGuid != failedGuid) return
+                updateSelectedGuid(decision.guid)
+                if (decision.notifyPoolExhausted) {
+                    toast("Verified primary servers are exhausted; switched to a backup.")
+                } else {
+                    toast("The active Verified server failed twice; switched to another Verified server.")
+                }
+                LauncherManager.restartService(app)
+            }
+        }
+    }
+
+    private fun ConnectionTestResult.isSuccessfulGuardProbe(): Boolean =
+        delayMillis > 0L && errorMessage.isBlank()
+
     // ---------- Running state ----------
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
         if (!running || clearTestingText) testRequests.invalidateCurrent()
@@ -1249,5 +1368,7 @@ class MainViewModel(
     private companion object {
         const val SEARCH_QUERY_KEY = "main_search_query"
         const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
+        const val GUARD_INTERVAL_MILLIS = 60_000L
+        const val GUARD_PROBE_TIMEOUT_MILLIS = 15_000L
     }
 }
