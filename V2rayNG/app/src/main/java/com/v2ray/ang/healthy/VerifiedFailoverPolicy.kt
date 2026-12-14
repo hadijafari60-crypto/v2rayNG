@@ -28,7 +28,6 @@ internal class VerifiedFailoverPolicy {
     fun onProbeResult(
         activeGuid: String,
         succeeded: Boolean,
-        nowMillis: Long,
         validatedUnderlyingInternet: Boolean,
         candidates: VerifiedFailoverCandidates,
     ): VerifiedGuardDecision {
