@@ -49,6 +49,7 @@ import com.v2ray.ang.ui.mobile.main.component.buildServerRowUiModel
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -224,6 +225,24 @@ class MainViewModel(
     private val verifiedGuardProbeRequests = ConcurrentHashMap<String, CompletableDeferred<ConnectionTestResult?>>()
     // Blocks Verified work while subscription/profile maintenance mutates the backing store.
     private val maintenanceOperations = AtomicInteger(0)
+
+    /**
+     * Serializes profile-store maintenance against Guard probes and Verified pool publication.
+     * The counter supports overlapping maintenance tasks without prematurely reopening the gate.
+     */
+    private fun launchMaintenance(block: suspend CoroutineScope.() -> Unit) {
+        if (maintenanceOperations.incrementAndGet() == 1) {
+            cancelActiveGuardProbe()
+            verifiedPoolJob?.cancel()
+        }
+        launchLoading {
+            try {
+                block()
+            } finally {
+                maintenanceOperations.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+            }
+        }
+    }
     private val verifiedPoolCoordinator by lazy { VerifiedPoolCoordinator(app) }
 
     private val initialPageReady = CompletableDeferred<Unit>()
@@ -723,7 +742,7 @@ class MainViewModel(
     }
 
     private fun importBatchConfig(configText: String) {
-        launchLoading {
+        launchMaintenance {
             withContext(ioDispatcher) {
                 try {
                     val (count, countSub) = importBatchConfigFromText(
@@ -794,7 +813,7 @@ class MainViewModel(
     }
 
     private fun removeAllServerAsync() {
-        launchLoading {
+        launchMaintenance {
             withContext(ioDispatcher) {
                 try {
                     val count =
@@ -821,7 +840,7 @@ class MainViewModel(
     }
 
     private fun removeDuplicateServerAsync() {
-        launchLoading {
+        launchMaintenance {
             withContext(ioDispatcher) {
                 try {
                     val seen = HashSet<ProfileItem>()
@@ -847,7 +866,7 @@ class MainViewModel(
     }
 
     private fun removeInvalidServerAsync() {
-        launchLoading {
+        launchMaintenance {
             withContext(ioDispatcher) {
                 try {
                     val count = removeInvalidServerInternal()
@@ -879,7 +898,7 @@ class MainViewModel(
     }
 
     private fun sortByTestResultsAsync() {
-        launchLoading {
+        launchMaintenance {
             withContext(ioDispatcher) {
                 try {
                     sortByTestResultsInternal()
