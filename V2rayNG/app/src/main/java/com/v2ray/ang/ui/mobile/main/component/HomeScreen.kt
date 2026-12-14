@@ -60,9 +60,9 @@ fun HomeScreen(
 ) {
     val state by mainViewModel.uiState.collectAsStateWithLifecycle()
     val loading by mainViewModel.isLoading.collectAsStateWithLifecycle()
-    val server = remember(state.selectedGuid, state.groups, state.status) { readHomeServer(state.selectedGuid) }
-    val verified = remember(state.groups, state.status) { readVerified() }
-    val healthyCount = remember(state.groups, state.status) {
+    val server = remember(state.selectedGuid, state.groups, state.status, loading) { readHomeServer(state.selectedGuid) }
+    val verified = remember(state.groups, state.status, loading) { readVerified() }
+    val healthyCount = remember(state.groups, state.status, loading) {
         MmkvManager.decodeServerList(HEALTHY_ID).distinct().count {
             (MmkvManager.decodeServerAffiliationInfo(it)?.testDelayMillis ?: 0L) > 0L
         }
@@ -162,7 +162,7 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { onAction(MainAction.BuildVerifiedPool) },
                         enabled = !loading, modifier = Modifier.fillMaxWidth()) {
-                        Text("Build / refresh Verified pool")
+                        Text(if (verified.isEmpty()) "Deep Test Healthy → Verified" else "Build / refresh Verified pool")
                     }
                     OutlinedButton(onClick = { onAction(MainAction.ManualVerifiedTest) },
                         enabled = !loading && verified.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
