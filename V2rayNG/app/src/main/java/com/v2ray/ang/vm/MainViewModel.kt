@@ -1195,7 +1195,9 @@ class MainViewModel(
             VerifiedGuardDecision.AwaitValidatedInternet -> Unit
             is VerifiedGuardDecision.SwitchServer -> {
                 if (!uiState.value.isRunning || uiState.value.selectedGuid != failedGuid) return
-                updateSelectedGuid(decision.guid)
+                // Keep the Guard's failed-server history across its own automatic switch.
+                MmkvManager.setSelectServer(decision.guid)
+                _uiState.update { it.copy(selectedGuid = decision.guid) }
                 if (decision.notifyPoolExhausted) {
                     toast("Verified primary servers are exhausted; switched to a backup.")
                 } else {
@@ -1207,7 +1209,7 @@ class MainViewModel(
     }
 
     private fun ConnectionTestResult.isSuccessfulGuardProbe(): Boolean =
-        delayMillis > 0L && errorMessage.isBlank()
+        delayMillis >= 0L && errorMessage.isBlank()
 
     // ---------- Running state ----------
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
@@ -1224,6 +1226,7 @@ class MainViewModel(
     }
 
     override fun onCleared() {
+        stopVerifiedGuard()
         setupGroupJob?.cancel()
         preloadJob?.cancel()
         selectedGroupLoadJob?.cancel()
