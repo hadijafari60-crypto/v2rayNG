@@ -1171,7 +1171,7 @@ class MainViewModel(
         verifiedGuardJob = null
         verifiedGuardProbeRequests.values.forEach { it.cancel() }
         verifiedGuardProbeRequests.clear()
-        verifiedGuardPolicy.onManualSelectionChanged()
+        verifiedGuardPolicy.onServiceStopped()
     }
 
     private fun cancelActiveGuardProbe() {
