@@ -65,6 +65,11 @@ internal class VerifiedFailoverPolicy {
         return VerifiedGuardDecision.NoAction
     }
 
+    /** A service restart invalidates an in-flight retry, but keeps this session's fail history. */
+    fun onServiceStopped() {
+        pendingFailureGuid = null
+    }
+
     fun onManualSelectionChanged() {
         pendingFailureGuid = null
         failedGuids.clear()
