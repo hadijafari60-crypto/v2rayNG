@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -276,10 +277,11 @@ fun HomeScreen(
     val busy = loading || uiState.isTesting
     val maintenanceRunning = busy
     val shownDelay = server?.delayMillis?.takeIf { it > 0L }
+    val currentStatus = uiState.status
     val statusMessage = when {
-        uiState.status is MainStatus.TestProgress -> uiState.status.progress
-        uiState.status is MainStatus.ConnectionTest -> mainViewModel.formatStatus(uiState.status)
-        uiState.status is MainStatus.Testing -> "Testing server connection…"
+        currentStatus is MainStatus.TestProgress -> currentStatus.progress
+        currentStatus is MainStatus.ConnectionTest -> mainViewModel.formatStatus(currentStatus)
+        currentStatus is MainStatus.Testing -> "Testing server connection…"
         uiState.isRunning -> "VPN connection is active"
         connecting -> "Preparing connection…"
         else -> "Ready to connect to the selected server"
