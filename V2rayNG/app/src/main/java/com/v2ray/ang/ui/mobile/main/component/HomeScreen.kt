@@ -534,7 +534,7 @@ private fun HealthyCard(
                     )
                 }
                 Surface(
-                    onClick = onBuild,
+                    onClick = { if (!running) onBuild() },
                     shape = RoundedCornerShape(22.dp),
                     color = palette.accentSoft
                 ) {
